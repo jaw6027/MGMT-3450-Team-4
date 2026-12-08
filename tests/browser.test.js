@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
-import { today } from "../src/model.js";
+import { dateLabel, shiftDate, today } from "../src/model.js";
 const port = 3107,
   base = `http://127.0.0.1:${port}`;
 let browser, server;
@@ -53,11 +53,12 @@ test("complete campaign → lead → outreach → won sale workflow persists and
   await page
     .getByRole("link", { name: "Customers & leads", exact: true })
     .click();
-  await page.getByRole("button", { name: "Add customer lead" }).click();
+  await page.getByRole("button", { name: "Add prospect" }).click();
   await page.getByLabel("Business name").fill("Test Bistro");
   await page.getByLabel("Contact person").fill("Test Buyer");
   await page.getByLabel("Email", { exact: true }).fill("buyer@example.com");
   await page.getByLabel("Team owner").fill("Victoria");
+  await page.getByText("Research, sales, and follow-up details").click();
   await page.getByLabel("Sales stage").selectOption("Qualified");
   await page.getByLabel("Estimated deal value").fill("1800");
   await page
@@ -69,9 +70,11 @@ test("complete campaign → lead → outreach → won sale workflow persists and
     .fill("Discuss sample order");
   await page.getByLabel("Next follow-up").fill(today());
   await page.getByRole("button", { name: "Save record" }).click();
-  await page.getByRole("searchbox").fill("Test Bistro");
-  assert.equal(await page.locator("#contact-results tbody tr").count(), 1);
-  await page.getByRole("button", { name: "Log outreach", exact: true }).click();
+  await page.getByRole("dialog", { name: "Test Bistro", exact: true })
+    .getByRole("button", { name: "Log outreach" }).click();
+  await page.getByRole("heading", { name: "Log outreach", exact: true }).waitFor();
+  assert.equal(await page.getByLabel("Team owner").inputValue(), "Victoria");
+  assert.equal(await page.getByLabel("Next follow-up").inputValue(), today());
   await page
     .getByLabel("Conversation notes")
     .fill("Buyer asked about domestic supply.");
@@ -80,6 +83,8 @@ test("complete campaign → lead → outreach → won sale workflow persists and
     .getByLabel("Next step", { exact: true })
     .fill("Prepare supply discussion");
   await page.getByRole("button", { name: "Save record" }).click();
+  await page.getByRole("searchbox").fill("Test Bistro");
+  assert.equal(await page.locator("#contact-results tbody tr").count(), 1);
   await page.getByRole("button", { name: "Test Bistro", exact: true }).click();
   assert.equal(
     await page
@@ -150,12 +155,71 @@ test("complete campaign → lead → outreach → won sale workflow persists and
   assert.deepEqual(errors, []);
   await page.close();
 });
+test("quick prospect entry, searchable outreach, and standalone follow-ups stay linked", async () => {
+  const page = await browser.newPage();
+  await page.goto(base + "/#contacts");
+  await page.getByRole("button", { name: "Add prospect" }).click();
+  const dialog = page.getByRole("dialog");
+  assert.equal(await dialog.getByLabel("Official website", { exact: true }).isVisible(), false);
+  await page.getByLabel("Business name").fill("Sample Orchard Kitchen");
+  await page.getByLabel("Location").fill("Sample City, CA");
+  await page.getByRole("button", { name: "Save record" }).click();
+
+  await dialog.getByRole("button", { name: "Update follow-up" }).click();
+  await dialog.getByLabel("Next follow-up").fill(today());
+  await dialog.getByLabel("Next step").fill("Ask about samples");
+  await dialog.getByRole("button", { name: "Save follow-up" }).click();
+
+  await page.getByRole("link", { name: "Outreach & follow-ups", exact: true }).click();
+  const planner = page.locator("#followup-results");
+  const row = planner.getByRole("row").filter({ hasText: "Sample Orchard Kitchen" });
+  assert.match(await row.textContent(), /Ask about samples.*Due for follow-up/s);
+  await page.locator(".heading-actions").getByRole("button", { name: "Log outreach" }).click();
+  const prospect = dialog.getByLabel("Customer lead");
+  assert.equal(await prospect.inputValue(), "");
+  await dialog.getByLabel("Search prospects").fill("not-a-prospect");
+  assert.deepEqual(await prospect.locator("option").allTextContents(), ["No matching prospects"]);
+  await dialog.getByLabel("Search prospects").fill("sample city");
+  assert.deepEqual(await prospect.locator("option").allTextContents(), [
+    "Choose a prospect", "Sample Orchard Kitchen · Sample City, CA",
+  ]);
+  await prospect.selectOption({ label: "Sample Orchard Kitchen · Sample City, CA" });
+  assert.equal(await dialog.getByLabel("Next step").inputValue(), "Ask about samples");
+  assert.equal(await dialog.getByLabel("Next follow-up").inputValue(), today());
+  await dialog.getByLabel("Conversation notes").fill("Requested details on sample sizes.");
+  await dialog.getByRole("button", { name: "Save record" }).click();
+
+  await row.getByRole("button", { name: "Update follow-up" }).click();
+  const later = shiftDate(3);
+  await dialog.getByLabel("Next follow-up").fill(later);
+  await dialog.getByLabel("Next step").fill("Send sample sizes");
+  await dialog.getByRole("button", { name: "Save follow-up" }).click();
+  assert.match(await row.textContent(), /Send sample sizes/);
+  assert.ok((await row.textContent()).includes(dateLabel(later)));
+  await page.getByLabel("Filter follow-ups").selectOption("due");
+  assert.match(await planner.textContent(), /No follow-ups are due/);
+  await page.reload();
+  await row.getByRole("button", { name: "Update follow-up" }).click();
+  assert.equal(await dialog.getByLabel("Next follow-up").inputValue(), later);
+  await dialog.getByLabel("Next follow-up").fill("");
+  await dialog.getByRole("button", { name: "Save follow-up" }).click();
+  assert.match(await planner.textContent(), /No follow-ups scheduled/);
+  await page.reload();
+  assert.match(await planner.textContent(), /No follow-ups scheduled/);
+  const history = page.locator(".activity-list");
+  assert.equal(await history.locator(".activity").count(), 1);
+  assert.match(await history.textContent(), /Requested details on sample sizes/);
+  await history.getByRole("button", { name: "Sample Orchard Kitchen", exact: true }).click();
+  assert.match(await dialog.textContent(), /Send sample sizes/);
+  await page.close();
+});
 test("input is rendered as text, empty filters work, and mobile layout stays within viewport", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(base + "/#contacts");
-  await page.getByRole("button", { name: "Add customer lead" }).click();
+  await page.getByRole("button", { name: "Add prospect" }).click();
   await page.getByLabel("Business name").fill("<img src=x onerror=alert(1)>");
   await page.getByRole("button", { name: "Save record" }).click();
+  await page.getByRole("button", { name: "Close dialog" }).click();
   assert.equal(await page.locator("#main img").count(), 0);
   await page
     .getByRole("button", { name: "<img src=x onerror=alert(1)>", exact: true })

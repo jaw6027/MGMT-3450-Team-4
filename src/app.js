@@ -83,7 +83,7 @@ function heading(title, subtitle, actions = "") {
   return `<div class="page-heading"><div><p class="eyebrow">WISHBONES · GROWTH WORKSPACE</p><h1>${title}</h1><p class="subtitle">${subtitle}</p></div><div class="heading-actions">${actions}</div></div>`;
 }
 const addContactButton =
-  '<button class="button" data-add="contact">＋ Add customer lead</button>';
+  '<button class="button" data-add="contact">＋ Add prospect</button>';
 const addActivityButton =
   '<button class="button" data-add="activity">＋ Log outreach</button>';
 function stat(label, value, note, icon = "→", emphasis = false) {
@@ -92,10 +92,25 @@ function stat(label, value, note, icon = "→", emphasis = false) {
 function panel(title, subtitle, body, link = "") {
   return `<section class="panel"><div class="panel-head"><div><h2>${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ""}</div>${link}</div>${body}</section>`;
 }
-function contactTable(contacts, compact = false) {
+function contactTable(contacts) {
   if (!contacts.length)
     return empty("No customer leads match. Add a lead or change your filters.");
-  return `<div class="table-wrap"><table><thead><tr><th>Business / contact</th><th>Customer type</th>${compact ? "" : "<th>Potential product</th><th>Why this business could be a customer</th>"}<th>Stage</th>${compact ? "" : "<th>Owner</th>"}<th>Next follow-up</th><th>Action</th></tr></thead><tbody>${contacts.map((c) => `<tr><td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small>${compact ? "" : `<small>${esc(c.location || "Location not recorded")}</small>${c.website ? `<small>${safeWebLink(c.website, "Official website ↗")}</small>` : ""}${c.email ? `<small>${esc(c.email)}</small>` : ""}${c.phone ? `<small>${esc(c.phone)}</small>` : ""}${c.contactUrl ? `<small>${safeWebLink(c.contactUrl, "Public business contact")}</small>` : ""}`}</td><td>${esc(c.type)}${compact ? "" : `<small>${esc(c.fitCategory || "Fit not assessed")}</small>`}</td>${compact ? "" : `<td>${esc(c.productCategory || "Not assessed")}<small>Proposed fit · unconfirmed</small></td><td class="prospect-rationale">${esc(c.whyPotential || "Not assessed")}</td>`}<td>${badge(c.stage)}</td>${compact ? "" : `<td>${esc(c.owner || "Unassigned")}</td>`}<td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td><td><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Business / contact</th><th>Customer type</th><th>Potential product</th><th>Why this business could be a customer</th><th>Stage</th><th>Owner</th><th>Next follow-up</th><th>Action</th></tr></thead><tbody>${contacts.map((c) => `<tr><td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small><small>${esc(c.location || "Location not recorded")}</small>${c.website ? `<small>${safeWebLink(c.website, "Official website ↗")}</small>` : ""}${c.email ? `<small>${esc(c.email)}</small>` : ""}${c.phone ? `<small>${esc(c.phone)}</small>` : ""}${c.contactUrl ? `<small>${safeWebLink(c.contactUrl, "Public business contact")}</small>` : ""}</td><td>${esc(c.type)}<small>${esc(c.fitCategory || "Fit not assessed")}</small></td><td>${esc(c.productCategory || "Not assessed")}<small>Proposed fit · unconfirmed</small></td><td class="prospect-rationale">${esc(c.whyPotential || "Not assessed")}</td><td>${badge(c.stage)}</td><td>${esc(c.owner || "Unassigned")}</td><td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td><td><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></td></tr>`).join("")}</tbody></table></div>`;
+}
+
+function followupTable(contacts) {
+  if (!contacts.length)
+    return empty(followFilter === "due" && page === "outreach"
+      ? "No follow-ups are due today or overdue."
+      : "No follow-ups scheduled.");
+  return `<div class="table-wrap"><table><thead><tr><th>Business</th><th>Owner</th><th>Next step</th><th>Next follow-up</th><th>Actions</th></tr></thead><tbody>${contacts.map((c) => `
+    <tr>
+      <td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small></td>
+      <td>${esc(c.owner || "Unassigned")}</td>
+      <td class="prospect-rationale">${esc(c.nextStep || "No next step recorded")}</td>
+      <td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td>
+      <td><div class="row-actions"><button class="row-action" data-follow-up="${esc(c.id)}">Update follow-up</button><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></div></td>
+    </tr>`).join("")}</tbody></table></div>`;
 }
 
 function overview() {
@@ -128,7 +143,7 @@ function overview() {
     panel(
       "Next on your list",
       "Upcoming and overdue follow-ups, ordered by date.",
-      contactTable(followups, true),
+      followupTable(followups),
       '<a href="#outreach" class="subtle-link">All follow-ups →</a>',
     ) +
     panel(
@@ -220,7 +235,7 @@ function outreach() {
       "Keep a record of what happened — and what happens next.",
       addActivityButton,
     ) +
-    `<div class="toolbar"><select id="follow-filter" aria-label="Filter follow-ups"><option value="">All scheduled follow-ups</option><option value="due" ${followFilter === "due" ? "selected" : ""}>Due today & overdue</option></select></div><div id="followup-results">${panel("Follow-up planner", "Won and lost leads are excluded from reminders.", contactTable(followups()))}</div>` +
+    `<div class="toolbar"><select id="follow-filter" aria-label="Filter follow-ups"><option value="">All scheduled follow-ups</option><option value="due" ${followFilter === "due" ? "selected" : ""}>Due today & overdue</option></select></div><div id="followup-results">${followupPlanner()}</div>` +
     panel(
       "Outreach history",
       "Recording activity does not send messages or contact anyone.",
@@ -229,6 +244,9 @@ function outreach() {
       ),
     )
   );
+}
+function followupPlanner() {
+  return panel("Follow-up planner", "Won and lost leads are excluded from reminders.", followupTable(followups()));
 }
 function marketing() {
   const attributed = state.contacts.filter((c) => c.campaignId),
@@ -307,13 +325,25 @@ function notes(value = "", label = "Notes", name = "notes") {
 function campaignsSelect(value = "") {
   return `<label class="field">Source campaign<select name="campaignId"><option value="">No campaign / unattributed</option>${state.campaigns.map((m) => `<option value="${esc(m.id)}" ${value === m.id ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>`;
 }
+function outreachContactOptions(query = "", selected = "") {
+  const term = query.trim().toLowerCase();
+  const contacts = state.contacts
+    .filter((c) => [c.business, c.person, c.location].some((value) => value.toLowerCase().includes(term)))
+    .sort((a, b) => a.business.localeCompare(b.business));
+  return `<option value="">${contacts.length ? "Choose a prospect" : "No matching prospects"}</option>${contacts.map((c) => {
+    const label = c.location ? `${c.business} · ${c.location}` : c.business;
+    return `<option value="${esc(c.id)}" ${c.id === selected ? "selected" : ""}>${esc(label)}</option>`;
+  }).join("")}`;
+}
+function followupFields(c) {
+  return field("Next follow-up", "followUp", c.followUp, "date") +
+    field("Next step", "nextStep", c.nextStep, "text", false, true);
+}
 let formMode = "",
-  editId = "",
-  logContactId = "";
+  editId = "";
 function openForm(mode, id = "") {
   formMode = mode;
   editId = id;
-  logContactId = "";
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.remove("hidden");
   let fields = "";
@@ -321,28 +351,29 @@ function openForm(mode, id = "") {
     const c = state.contacts.find((c) => c.id === id) || {};
     $("#dialog-title").textContent = id
       ? "Edit customer lead"
-      : "Add customer lead";
+      : "Add prospect";
     fields =
       field("Business name", "business", c.business, "text", true, true) +
       select("Customer type", "type", TYPES, c.type) +
+      field("Location", "location", c.location) +
+      field("Contact person", "person", c.person) +
+      field("Email", "email", c.email, "email") +
+      field("Phone", "phone", c.phone, "tel") +
+      field("Team owner", "owner", c.owner) +
+      `<details class="form-details full"${id ? " open" : ""}><summary>Research, sales, and follow-up details</summary><div class="form-grid">` +
       field("Official website", "website", c.website, "url") +
       field("Public business contact page", "contactUrl", c.contactUrl, "url") +
       `<label class="field">Potential product category<select name="productCategory"><option value="">Not assessed</option>${options(PRODUCT_CATEGORIES, c.productCategory)}</select></label>` +
       field("Business fit category", "fitCategory", c.fitCategory) +
       `<label class="field full">Why this business could be a customer (max 2 sentences)<textarea name="whyPotential" maxlength="600">${esc(c.whyPotential || "")}</textarea></label>` +
-      field("Contact person", "person", c.person) +
-      field("Email", "email", c.email, "email") +
-      field("Phone", "phone", c.phone, "tel") +
-      field("Location", "location", c.location) +
-      field("Team owner", "owner", c.owner) +
       select("Product interest", "product", PRODUCTS, c.product) +
       select("Sales stage", "stage", STAGES, c.stage) +
       field("Estimated deal value (USD)", "value", c.value ?? 0, "number") +
       campaignsSelect(c.campaignId) +
       field("Inquiry / lead source", "source", c.source) +
-      field("Next follow-up", "followUp", c.followUp, "date") +
-      field("Next step", "nextStep", c.nextStep, "text", false, true) +
-      notes(c.notes);
+      followupFields(c) +
+      notes(c.notes) +
+      "</div></details>";
   } else if (mode === "campaign") {
     const c = state.campaigns.find((c) => c.id === id) || {};
     $("#dialog-title").textContent = id ? "Edit campaign" : "Add campaign";
@@ -365,16 +396,24 @@ function openForm(mode, id = "") {
       field("Planned budget (USD)", "budget", c.budget ?? 0, "number") +
       field("Start date", "start", c.start || today(), "date", true) +
       notes(c.notes);
+  } else if (mode === "followup") {
+    const c = state.contacts.find((c) => c.id === id);
+    if (!c) return;
+    $("#dialog-title").textContent = "Update follow-up";
+    fields = `<div class="full"><strong>${esc(c.business)}</strong><p class="help-text">Clear the date to remove the reminder.</p></div>` +
+      followupFields(c);
   } else {
     if (!state.contacts.length) {
       toast("Add a customer lead before logging outreach.");
       return;
     }
-    logContactId = id;
-    const c = state.contacts.find((c) => c.id === id) || state.contacts[0];
+    const c = state.contacts.find((c) => c.id === id);
     $("#dialog-title").textContent = "Log outreach";
     fields =
-      `<label class="field full">Customer lead *<select name="contactId" required>${state.contacts.map((x) => `<option value="${esc(x.id)}" ${c.id === x.id ? "selected" : ""}>${esc(x.business)}</option>`).join("")}</select></label>` +
+      (c
+        ? `<div class="full"><strong>${esc(c.business)}</strong><input type="hidden" name="contactId" value="${esc(c.id)}"></div>`
+        : field("Search prospects", "prospectSearch", "", "search", false, true) +
+          `<label class="field full">Customer lead *<select name="contactId" required>${outreachContactOptions()}</select></label>`) +
       field("Activity date", "date", today(), "date", true) +
       select("Contact method", "channel", [
         "Email",
@@ -392,21 +431,24 @@ function openForm(mode, id = "") {
         "Inquiry received",
         "Other",
       ]) +
-      field("Team owner", "owner", c.owner) +
+      field("Team owner", "owner", c?.owner) +
       notes("", "Conversation notes *") +
-      `<div class="full callout">Update this customer’s next step and reminder below. To complete a follow-up without another reminder, clear the date.</div>` +
-      field("Next step", "nextStep", c.nextStep, "text", false, true) +
-      field("Next follow-up", "followUp", c.followUp, "date");
+      `<div class="full callout">Set the next step or change the reminder date. Clear the date to remove the reminder.</div>` +
+      followupFields(c || {});
   }
   $("#form-fields").innerHTML =
     `<p class="help-text">* Required. Use fictional or approved business data. Saved to this browser only.</p><div class="form-grid">${fields}</div>`;
   if (mode === "activity") $("#form-fields textarea").required = true;
-  $("#editor-form button[type=submit]").textContent = "Save record";
+  $("#editor-form button[type=submit]").textContent =
+    mode === "followup" ? "Save follow-up" : "Save record";
   if (!$("#editor").open) $("#editor").showModal();
+  $("#editor").scrollTop = 0;
+  $("#form-fields input:not([type=hidden])")?.focus();
 }
 function showDetail(id) {
   const c = state.contacts.find((c) => c.id === id);
   if (!c) return;
+  formMode = "";
   $("#dialog-title").textContent = c.business;
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.add("hidden");
@@ -436,12 +478,20 @@ function showDetail(id) {
     ["Next step", c.nextStep],
     ["Notes", c.notes],
   ];
+  const actions = `<div class="detail-actions">
+    <button type="button" class="button" data-log="${esc(id)}">＋ Log outreach</button>
+    <button type="button" class="button secondary" data-follow-up="${esc(id)}">Update follow-up</button>
+    <button type="button" class="button secondary" data-edit-contact="${esc(id)}">Edit customer lead</button>
+  </div>`;
   $("#form-fields").innerHTML =
-    `${badge(c.stage)}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}<div class="detail-actions"><button type="button" class="button secondary" data-edit-contact="${esc(id)}">Edit customer lead</button><button type="button" class="button" data-log="${esc(id)}">＋ Log outreach</button></div><div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
+    `${badge(c.stage)}${actions}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}<div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
   if (!$("#editor").open) $("#editor").showModal();
+  $("#editor").scrollTop = 0;
+  $("#form-fields [data-log]")?.focus();
 }
 $("#editor-form").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!formMode) return;
   const form = e.currentTarget;
   if (!form.reportValidity()) return;
   const values = Object.fromEntries(new FormData(form));
@@ -456,6 +506,8 @@ $("#editor-form").addEventListener("submit", (e) => {
     return;
   }
   const next = structuredClone(state);
+  let newContactId;
+  let message = "Record saved to this browser.";
   if (formMode === "contact") {
     if (!validRationale(values.whyPotential || "")) {
       $("#form-error").textContent = "Explain the potential fit in no more than two sentences (600 characters maximum).";
@@ -466,7 +518,11 @@ $("#editor-form").addEventListener("submit", (e) => {
     const record = { ...values, id: editId || crypto.randomUUID() };
     const index = next.contacts.findIndex((c) => c.id === editId);
     if (index >= 0) next.contacts[index] = { ...next.contacts[index], ...record };
-    else next.contacts.push(record);
+    else {
+      next.contacts.push(record);
+      newContactId = record.id;
+      message = "Prospect added to this browser.";
+    }
   } else if (formMode === "campaign") {
     values.budget = Number(values.budget);
     const record = { ...values, id: editId || crypto.randomUUID() };
@@ -474,15 +530,20 @@ $("#editor-form").addEventListener("submit", (e) => {
     if (index >= 0) next.campaigns[index] = record;
     else next.campaigns.push(record);
   } else {
-    const { followUp, nextStep, ...activity } = values;
-    const c = next.contacts.find((c) => c.id === values.contactId);
+    const c = next.contacts.find((c) => c.id === (formMode === "activity" ? values.contactId : editId));
     if (!c) {
       $("#form-error").textContent = "Choose an existing customer lead.";
       return;
     }
-    next.activities.push({ ...activity, id: crypto.randomUUID() });
-    c.followUp = followUp;
-    c.nextStep = nextStep;
+    if (formMode === "activity") {
+      const { date, channel, result, owner, notes } = values;
+      next.activities.push({ id: crypto.randomUUID(), contactId: c.id, date, channel, result, owner, notes });
+      message = "Outreach logged to this browser.";
+    } else {
+      message = values.followUp ? "Follow-up updated." : "Next step saved without a reminder.";
+    }
+    c.followUp = values.followUp;
+    c.nextStep = values.nextStep;
   }
   if (!validateState(next)) {
     $("#form-error").textContent =
@@ -490,25 +551,35 @@ $("#editor-form").addEventListener("submit", (e) => {
     return;
   }
   if (commit(next)) {
-    $("#editor").close();
+    if (!newContactId) $("#editor").close();
     render();
-    toast("Record saved to this browser.");
+    if (newContactId) showDetail(newContactId);
+    toast(message);
+  }
+});
+$("#editor-form").addEventListener("invalid", (e) => {
+  const section = e.target.closest(".form-details");
+  if (section) section.open = true;
+}, true);
+$("#editor-form").addEventListener("input", (e) => {
+  if (e.target.name === "prospectSearch") {
+    const select = e.currentTarget.elements.contactId;
+    select.innerHTML = outreachContactOptions(e.target.value, select.value);
   }
 });
 $("#editor-form").addEventListener("change", (e) => {
   if (formMode === "activity" && e.target.name === "contactId") {
     const c = state.contacts.find((c) => c.id === e.target.value);
-    if (c) {
-      const f = $("#editor-form");
-      f.elements.owner.value = c.owner;
-      f.elements.nextStep.value = c.nextStep;
-      f.elements.followUp.value = c.followUp;
-    }
+    const { owner, nextStep, followUp } = e.currentTarget.elements;
+    owner.value = c?.owner || "";
+    nextStep.value = c?.nextStep || "";
+    followUp.value = c?.followUp || "";
   }
 });
 $("#close-dialog").onclick = $("#cancel-dialog").onclick = () =>
   $("#editor").close();
 $("#about-demo").onclick = () => {
+  formMode = "";
   $("#dialog-title").textContent = "About this prototype";
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.add("hidden");
@@ -522,6 +593,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.add) openForm(b.dataset.add);
   if (b.dataset.detail) showDetail(b.dataset.detail);
   if (b.dataset.log) openForm("activity", b.dataset.log);
+  if (b.dataset.followUp) openForm("followup", b.dataset.followUp);
   if (b.dataset.editContact) openForm("contact", b.dataset.editContact);
   if (b.dataset.editCampaign) openForm("campaign", b.dataset.editCampaign);
   if (b.id === "export-data") {
@@ -564,11 +636,7 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.id === "follow-filter") {
     followFilter = e.target.value;
-    $("#followup-results").innerHTML = panel(
-      "Follow-up planner",
-      "Won and lost leads are excluded from reminders.",
-      contactTable(followups()),
-    );
+    $("#followup-results").innerHTML = followupPlanner();
   }
   if (e.target.dataset.stage) {
     const next = structuredClone(state);

@@ -575,6 +575,11 @@ td small {
   padding: 5px 9px;
   font-size: 10px;
 }
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .empty {
   text-align: center;
   padding: 35px;
@@ -784,7 +789,6 @@ td small {
 }
 .detail-actions {
   display: flex;
-  justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 20px;
@@ -843,6 +847,22 @@ dialog::backdrop {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 15px;
+}
+.form-grid > * {
+  min-width: 0;
+}
+.form-details {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.form-details summary {
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.form-details[open] summary {
+  margin-bottom: 15px;
 }
 .field {
   display: flex;

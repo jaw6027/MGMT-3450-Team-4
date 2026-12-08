@@ -16,9 +16,9 @@ Open `http://localhost:3000` in a browser on the same computer. Use `PORT=4000 n
 ## What to try
 
 1. Open **Marketing** and add a campaign, including channel and planned budget.
-2. Open **Customers & leads** and add a prospect. Choose the campaign as its source, enter the inquiry source, and assign a team owner and next step.
-3. Use **Log outreach** to record a conversation, result, and next follow-up. This records activity; it does **not** send email, make calls, or contact prospects.
-4. Open a business name to view its details and full activity history, or edit the lead.
+2. In **Customers & leads**, select **Add prospect**. Expand **Research, sales, and follow-up details** to link a campaign, enter the inquiry source, or schedule a reminder. Saving opens the prospect's details.
+3. Select **Log outreach** on the prospect or search for the business from **Outreach & follow-ups**. Record the conversation, result, and any next step. Logging an activity does **not** contact prospects.
+4. Select **Update follow-up** on the prospect or in the follow-up planner to change the date and next step. Clear the date to remove the reminder. Open the business name to see its outreach history.
 5. Use **Sales pipeline** to move a lead through New, Contacted, Qualified, Proposal, Won, or Lost.
 6. Return to **Marketing** to see the campaign's attributed leads and opportunities. The overview and follow-up planner update from the same records.
 
