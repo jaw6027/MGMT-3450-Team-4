@@ -1113,3 +1113,15 @@ dialog::backdrop {
 .customer-type-group + .customer-type-group { border-top: 1px solid #dce0d2; margin-top: 24px; }
 .customer-type-group > h3 { display: flex; align-items: center; gap: 16px; padding: 16px 20px; margin: 0; font-size: 17px; }
 .customer-type-group > h3 span { color: var(--muted); font-size: 12px; font-weight: normal; }
+
+.import-contact {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #dde0d4;
+}
+.import-contact small {
+  display: block;
+  overflow-wrap: anywhere;
+}

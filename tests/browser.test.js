@@ -53,7 +53,7 @@ test("complete campaign → lead → outreach → won sale workflow persists and
   await page
     .getByRole("link", { name: "Customers & leads", exact: true })
     .click();
-  await page.getByRole("button", { name: "Add prospect" }).click();
+  await page.getByRole("button", { name: "Add business" }).click();
   await page.getByLabel("Business name").fill("Test Bistro");
   await page.getByLabel("Contact person").fill("Test Buyer");
   await page.getByLabel("Email", { exact: true }).fill("buyer@example.com");
@@ -158,7 +158,7 @@ test("complete campaign → lead → outreach → won sale workflow persists and
 test("quick prospect entry, searchable outreach, and standalone follow-ups stay linked", async () => {
   const page = await browser.newPage();
   await page.goto(base + "/#contacts");
-  await page.getByRole("button", { name: "Add prospect" }).click();
+  await page.getByRole("button", { name: "Add business" }).click();
   const dialog = page.getByRole("dialog");
   assert.equal(await dialog.getByLabel("Official website", { exact: true }).isVisible(), false);
   await page.getByLabel("Business name").fill("Sample Orchard Kitchen");
@@ -213,10 +213,80 @@ test("quick prospect entry, searchable outreach, and standalone follow-ups stay 
   assert.match(await dialog.textContent(), /Send sample sizes/);
   await page.close();
 });
+test("company initials and partial names find businesses, and row editing updates their category", async () => {
+  const page = await browser.newPage();
+  await page.goto(base + "/#contacts");
+  await page.getByRole("button", { name: "Add business" }).click();
+  await page.getByLabel("Business name").fill("Grove Test Bistro");
+  await page.getByLabel("Contact person").fill("Allison Buyer");
+  await page.getByRole("button", { name: "Save record" }).click();
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  const search = page.getByRole("searchbox");
+  const company = page.getByRole("button", { name: "Grove Test Bistro", exact: true });
+  for (const letter of ["A", "g"]) {
+    await search.fill(letter);
+    const names = await page.locator("#contact-results .business-button").allTextContents();
+    assert.ok(names.length > 0);
+    assert.ok(names.every((name) => name.toLowerCase().startsWith(letter.toLowerCase())));
+  }
+  await search.fill(" TEST BISTRO ");
+  assert.equal(await page.locator("#contact-results tbody tr").count(), 1);
+  await page.getByRole("button", { name: "Edit Grove Test Bistro", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Customer type").selectOption("Grocery");
+  await page.getByLabel("Potential product category").selectOption("Culinary Ostrich Eggs");
+  await page.getByRole("button", { name: "Save record" }).click();
+  await page.reload();
+  await search.fill("Allison Buyer");
+  assert.equal(await company.count(), 0);
+  await page.getByLabel("Search by").selectOption("details");
+  const grocery = page.getByRole("region", { name: "Grocery stores" });
+  assert.equal(await grocery.getByRole("button", { name: "Grove Test Bistro", exact: true }).count(), 1);
+  assert.match(await grocery.getByRole("row").nth(1).textContent(), /Culinary Ostrich Eggs/);
+  await page.close();
+});
+
+test("Outlook CSV imports only selected business contacts and skips duplicates", async () => {
+  const page = await browser.newPage();
+  await page.goto(base + "/#contacts");
+  const importButton = page.getByRole("button", { name: "Import Outlook contacts", exact: true });
+  const file = page.getByLabel("Outlook contacts CSV");
+  const csv = [
+    '\uFEFF"First Name","Last Name","Company","E-mail Address","Business Phone","Business City","Business State"',
+    'Jess,Buyer,"Garden, Inc.",jess@example.com,555-0102,Ontario,CA',
+    'Jess,Buyer,"Garden, Inc.",JESS@example.com,555-0102,Ontario,CA',
+    'Personal,Friend,,friend@example.com,,,',
+    'Chris,Buyer,"Orchard ""East""",chris@example.com,,,',
+  ].join("\r\n");
+  const upload = (contents) => file.setInputFiles({ name: "contacts.csv", mimeType: "text/csv", buffer: Buffer.from(contents) });
+  await importButton.click();
+  await upload("First Name,Last Name\nSomeone,Else");
+  await page.getByRole("alert").filter({ hasText: "This CSV needs a Company column." }).waitFor();
+  await upload(csv);
+  const selected = page.getByRole("checkbox", { name: /Garden, Inc/ });
+  await selected.waitFor();
+  assert.match(await page.locator("#outlook-summary").textContent(), /2 ready to select.*1 without a company name and 1 duplicate/s);
+  const save = page.getByRole("button", { name: "Import selected contacts" });
+  assert.ok(await save.isDisabled());
+  await selected.check();
+  await save.click();
+  await page.reload();
+  await page.getByRole("searchbox").fill("garden, inc.");
+  await page.getByRole("button", { name: "Garden, Inc.", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  assert.match(await dialog.textContent(), /Jess Buyer.*Uncategorized.*jess@example.com.*555-0102.*Ontario, CA.*Outlook contacts/s);
+  await page.getByRole("button", { name: "Close dialog" }).click();
+  await importButton.click();
+  await upload(csv);
+  await page.getByRole("checkbox", { name: /Orchard "East"/ }).waitFor();
+  assert.equal(await selected.count(), 0);
+  assert.match(await page.locator("#outlook-summary").textContent(), /1 ready to select.*2 duplicates/s);
+  await page.close();
+});
+
 test("input is rendered as text, empty filters work, and mobile layout stays within viewport", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await page.goto(base + "/#contacts");
-  await page.getByRole("button", { name: "Add prospect" }).click();
+  await page.getByRole("button", { name: "Add business" }).click();
   await page.getByLabel("Business name").fill("<img src=x onerror=alert(1)>");
   await page.getByRole("button", { name: "Save record" }).click();
   await page.getByRole("button", { name: "Close dialog" }).click();

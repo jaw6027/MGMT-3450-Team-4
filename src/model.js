@@ -8,6 +8,7 @@ export const TYPES = [
   "Design & events",
   "Body care",
   "Gifts & decor",
+  "Uncategorized",
 ];
 export const STAGES = [
   "New",

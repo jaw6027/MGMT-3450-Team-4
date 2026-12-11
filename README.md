@@ -16,11 +16,15 @@ Open `http://localhost:3000` in a browser on the same computer. Use `PORT=4000 n
 ## What to try
 
 1. Open **Marketing** and add a campaign, including channel and planned budget.
-2. In **Customers & leads**, select **Add prospect**. Expand **Research, sales, and follow-up details** to link a campaign, enter the inquiry source, or schedule a reminder. Saving opens the prospect's details.
+2. In **Customers & leads**, select **Add business**. Expand **Research, sales, and follow-up details** to link a campaign, enter the inquiry source, or schedule a reminder. Saving opens the prospect's details.
 3. Select **Log outreach** on the prospect or search for the business from **Outreach & follow-ups**. Record the conversation, result, and any next step. Logging an activity does **not** contact prospects.
 4. Select **Update follow-up** on the prospect or in the follow-up planner to change the date and next step. Clear the date to remove the reminder. Open the business name to see its outreach history.
 5. Use **Sales pipeline** to move a lead through New, Contacted, Qualified, Proposal, Won, or Lost.
 6. Return to **Marketing** to see the campaign's attributed leads and opportunities. The overview and follow-up planner update from the same records.
+
+In **Customers & leads**, type a company name or its first letter to find its record. Choose **Company and details** to search by contact, location, or product too. Select **Edit** on a row to change its customer type, product category, or other details.
+
+To bring in Outlook contacts, export contacts from Outlook as an English-language CSV. Select **Import Outlook contacts** and choose the contacts to add. The dashboard skips entries without a company name and duplicates matched by email or company and contact name. It saves selected contacts as new, uncategorized leads in the current browser.
 
 The initial marketing campaigns are illustrative. The six former Ohio sample businesses and their linked outreach have been removed; new workspaces start with researched California prospects and no recorded outreach or sales.
 
@@ -96,7 +100,7 @@ The dashboard includes **100 public-research prospect records**: 80 food-related
 | Body-care manufacturers | 3 |
 | Gift and décor retailers | 3 |
 
-Each record has an official website, location, public business contact route (phone, inbox, or contact page), potential product category, business fit category, and a separate **Why this business could be a customer** field. Explanations are limited to two sentences and explain a proposed benefit; they do not claim the business wants to buy. Website and source links are clickable in the directory and detail dialog. The customer directory groups leads under customer-type headings with counts and alphabetizes businesses within each group. Search includes category and fit explanations; filters support business type, potential product category, and sales stage, and update the groups and counts. The explanation field also enforces the two-sentence / 600-character limit when edited.
+Each record has an official website, location, public business contact route (phone, inbox, or contact page), potential product category, business fit category, and a separate **Why this business could be a customer** field. Explanations are limited to two sentences and explain a proposed benefit; they do not claim the business wants to buy. Website and source links are clickable in the directory and detail dialog. The customer directory groups leads under customer-type headings with counts and alphabetizes businesses within each group. The Company and details search includes category and fit explanations; filters support business type, potential product category, and sales stage, and update the groups and counts. The explanation field also enforces the two-sentence / 600-character limit when edited.
 
 Product proposals cover premium ostrich meats (72 records), culinary eggs (8), pet products (8), leather goods (2), feathers and design (4), oils and body care (3), and decorative eggshells (3). The screenshot's research/commercial line and coming-soon merchandise do not have assigned buyers: no unsupported research demand or live merchandise availability is implied. Manufacturers are conditional leads; check whether Wishbones can supply the required ingredient or material format rather than assuming it offers raw leather or cosmetic-grade oil.
 

@@ -1,3 +1,4 @@
+import { outlookLeads, newOutlookLeads } from "./outlook.js";
 import { addCaliforniaProspects } from "./prospects.js";
 import {
   TYPES,
@@ -36,6 +37,7 @@ try {
 }
 let page = "overview",
   search = "",
+  searchFields = "company",
   typeFilter = "",
   productFilter = "",
   stageFilter = "",
@@ -83,7 +85,7 @@ function heading(title, subtitle, actions = "") {
   return `<div class="page-heading"><div><p class="eyebrow">WISHBONES · GROWTH WORKSPACE</p><h1>${title}</h1><p class="subtitle">${subtitle}</p></div><div class="heading-actions">${actions}</div></div>`;
 }
 const addContactButton =
-  '<button class="button" data-add="contact">＋ Add prospect</button>';
+  '<button class="button" data-add="contact">＋ Add business</button>';
 const addActivityButton =
   '<button class="button" data-add="activity">＋ Log outreach</button>';
 function stat(label, value, note, icon = "→", emphasis = false) {
@@ -95,7 +97,7 @@ function panel(title, subtitle, body, link = "") {
 function contactTable(contacts) {
   if (!contacts.length)
     return empty("No customer leads match. Add a lead or change your filters.");
-  return `<div class="table-wrap"><table><thead><tr><th>Business / contact</th><th>Customer type</th><th>Potential product</th><th>Why this business could be a customer</th><th>Stage</th><th>Owner</th><th>Next follow-up</th><th>Action</th></tr></thead><tbody>${contacts.map((c) => `<tr><td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small><small>${esc(c.location || "Location not recorded")}</small>${c.website ? `<small>${safeWebLink(c.website, "Official website ↗")}</small>` : ""}${c.email ? `<small>${esc(c.email)}</small>` : ""}${c.phone ? `<small>${esc(c.phone)}</small>` : ""}${c.contactUrl ? `<small>${safeWebLink(c.contactUrl, "Public business contact")}</small>` : ""}</td><td>${esc(c.type)}<small>${esc(c.fitCategory || "Fit not assessed")}</small></td><td>${esc(c.productCategory || "Not assessed")}<small>Proposed fit · unconfirmed</small></td><td class="prospect-rationale">${esc(c.whyPotential || "Not assessed")}</td><td>${badge(c.stage)}</td><td>${esc(c.owner || "Unassigned")}</td><td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td><td><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Business / contact</th><th>Customer type</th><th>Potential product</th><th>Why this business could be a customer</th><th>Stage</th><th>Owner</th><th>Next follow-up</th><th>Action</th></tr></thead><tbody>${contacts.map((c) => `<tr><td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small><small>${esc(c.location || "Location not recorded")}</small>${c.website ? `<small>${safeWebLink(c.website, "Official website ↗")}</small>` : ""}${c.email ? `<small>${esc(c.email)}</small>` : ""}${c.phone ? `<small>${esc(c.phone)}</small>` : ""}${c.contactUrl ? `<small>${safeWebLink(c.contactUrl, "Public business contact")}</small>` : ""}</td><td>${esc(c.type)}<small>${esc(c.fitCategory || "Fit not assessed")}</small></td><td>${esc(c.productCategory || "Not assessed")}<small>Proposed fit · unconfirmed</small></td><td class="prospect-rationale">${esc(c.whyPotential || "Not assessed")}</td><td>${badge(c.stage)}</td><td>${esc(c.owner || "Unassigned")}</td><td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td><td><div class="row-actions"><button class="row-action" data-edit-contact="${esc(c.id)}" aria-label="Edit ${esc(c.business)}">Edit</button><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></div></td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function followupTable(contacts) {
@@ -159,14 +161,20 @@ function overview() {
     )
   );
 }
+function matchesDirectorySearch(c, term) {
+  if (!term) return true;
+  const company = c.business.toLowerCase();
+  if (searchFields === "company") {
+    return [...term].length === 1 ? company.startsWith(term) : company.includes(term);
+  }
+  return [c.business, c.person, c.email, c.location, c.owner, c.product, c.productCategory, c.fitCategory, c.whyPotential]
+    .join(" ").toLowerCase().includes(term);
+}
 function filteredContacts() {
+  const term = search.trim().toLowerCase();
   return state.contacts.filter(
     (c) =>
-      (!search ||
-        [c.business, c.person, c.email, c.location, c.owner, c.product, c.productCategory, c.fitCategory, c.whyPotential]
-          .join(" ")
-          .toLowerCase()
-          .includes(search.toLowerCase())) &&
+      matchesDirectorySearch(c, term) &&
       (!typeFilter || c.type === typeFilter) &&
       (!productFilter || c.productCategory === productFilter) &&
       (!stageFilter || c.stage === stageFilter),
@@ -174,21 +182,25 @@ function filteredContacts() {
 }
 function groupedContactDirectory(contacts) {
   if (!contacts.length) return contactTable(contacts);
-  const labels = { Restaurant: "Restaurants", "Specialty butcher": "Specialty butcher shops", Grocery: "Grocery stores", Distributor: "Distributors", "Pet retailer": "Pet retailers", "Leather goods": "Leather goods", "Design & events": "Design & events", "Body care": "Body care", "Gifts & decor": "Gifts & décor" };
+  const labels = { Restaurant: "Restaurants", "Specialty butcher": "Specialty butcher shops", Grocery: "Grocery stores", Distributor: "Distributors", "Pet retailer": "Pet retailers", "Leather goods": "Leather goods", "Design & events": "Design & events", "Body care": "Body care", "Gifts & decor": "Gifts & décor", Uncategorized: "Uncategorized" };
   return TYPES.map(type => {
     const group = contacts.filter(c => c.type === type).sort((a, b) => a.business.localeCompare(b.business));
     if (!group.length) return "";
     return `<section class="customer-type-group" aria-label="${esc(labels[type])}"><h3>${esc(labels[type])}<span>${group.length} ${group.length === 1 ? "lead" : "leads"}</span></h3>${contactTable(group)}</section>`;
   }).join("");
 }
+function searchPlaceholder() {
+  return searchFields === "company" ? "Company name or first letter" : "Company, contact, location, or product";
+}
 function contacts() {
+  const matches = filteredContacts();
   return (
     heading(
       "Good relationships start here.",
       "Browse prospects by customer type, alphabetized within each group.",
-      `<button class="button secondary" id="export-data">↓ Export backup</button>${addContactButton}`,
+      `<button class="button secondary" id="export-data">↓ Export backup</button><button class="button secondary" data-add="outlook">Import Outlook contacts</button>${addContactButton}`,
     ) +
-    `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="Search business, contact, location…" value="${esc(search)}"><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${filteredContacts().length} leads</span></div><div id="contact-results">${groupedContactDirectory(filteredContacts())}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
+    `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="${searchPlaceholder()}" value="${esc(search)}"><select id="search-fields" aria-label="Search by"><option value="company" ${searchFields === "company" ? "selected" : ""}>Company name</option><option value="details" ${searchFields === "details" ? "selected" : ""}>Company and details</option></select><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${matches.length} leads</span></div><div id="contact-results">${groupedContactDirectory(matches)}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
   );
 }
 function pipeline() {
@@ -340,21 +352,82 @@ function followupFields(c) {
     field("Next step", "nextStep", c.nextStep, "text", false, true);
 }
 let formMode = "",
-  editId = "";
+  editId = "",
+  outlookPreview = [];
+function openOutlookImport() {
+  outlookPreview = [];
+  $("#dialog-title").textContent = "Import Outlook contacts";
+  $("#form-fields").innerHTML = `
+    <p class="help-text">Export your Outlook contacts as a CSV file, then choose which contacts to add. Leads are saved in this browser.</p>
+    <label class="field">Outlook contacts CSV<input type="file" name="outlookFile" accept=".csv,text/csv"></label>
+    <p class="help-text" id="outlook-summary" role="status"></p>
+    <div id="outlook-preview"></div>`;
+  const submit = $("#editor-form button[type=submit]");
+  submit.textContent = "Import selected contacts";
+  submit.disabled = true;
+  $("#editor").showModal();
+}
+async function previewOutlookContacts(input) {
+  outlookPreview = [];
+  const preview = $("#outlook-preview");
+  const summary = $("#outlook-summary");
+  const submit = $("#editor-form button[type=submit]");
+  preview.replaceChildren();
+  summary.textContent = "";
+  $("#form-error").textContent = "";
+  submit.disabled = true;
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    const csv = await file.text();
+    if (!input.isConnected || !$("#editor").open || input.files[0] !== file) return;
+    const { leads, missingCompany } = outlookLeads(csv);
+    outlookPreview = newOutlookLeads(leads, state.contacts);
+    const duplicates = leads.length - outlookPreview.length;
+    summary.textContent = `${outlookPreview.length} ready to select. Skipped ${missingCompany} without a company name and ${duplicates} ${duplicates === 1 ? "duplicate" : "duplicates"}.`;
+    preview.innerHTML = outlookPreview.map((lead, index) => `
+      <label class="import-contact">
+        <input type="checkbox" name="outlookContact" value="${index}">
+        <span><strong>${esc(lead.business)}</strong>
+        <small>${esc([lead.person, lead.email].filter(Boolean).join(" · "))}</small></span>
+      </label>`).join("");
+  } catch (error) {
+    if (!input.isConnected || !$("#editor").open || input.files[0] !== file) return;
+    $("#form-error").textContent = error.message;
+  }
+}
+function saveOutlookContacts(form) {
+  const selected = new FormData(form).getAll("outlookContact");
+  const leads = newOutlookLeads(selected.map((index) => outlookPreview[index]), state.contacts);
+  if (!leads.length) return;
+  const next = {
+    ...state,
+    contacts: state.contacts.concat(leads.map((lead) => ({ ...lead, id: crypto.randomUUID() }))),
+  };
+  if (!validateState(next) || !commit(next)) return;
+  $("#editor").close();
+  render();
+  toast(`Imported ${leads.length} ${leads.length === 1 ? "lead" : "leads"} to this browser.`);
+}
 function openForm(mode, id = "") {
   formMode = mode;
   editId = id;
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.remove("hidden");
+  $("#editor-form button[type=submit]").disabled = false;
+  if (mode === "outlook") {
+    openOutlookImport();
+    return;
+  }
   let fields = "";
   if (mode === "contact") {
     const c = state.contacts.find((c) => c.id === id) || {};
     $("#dialog-title").textContent = id
       ? "Edit customer lead"
-      : "Add prospect";
+      : "Add business";
     fields =
       field("Business name", "business", c.business, "text", true, true) +
-      select("Customer type", "type", TYPES, c.type) +
+      select("Customer type", "type", TYPES, c.type || "Uncategorized") +
       field("Location", "location", c.location) +
       field("Contact person", "person", c.person) +
       field("Email", "email", c.email, "email") +
@@ -494,6 +567,10 @@ $("#editor-form").addEventListener("submit", (e) => {
   if (!formMode) return;
   const form = e.currentTarget;
   if (!form.reportValidity()) return;
+  if (formMode === "outlook") {
+    saveOutlookContacts(form);
+    return;
+  }
   const values = Object.fromEntries(new FormData(form));
   Object.keys(values).forEach((k) => (values[k] = values[k].trim()));
   if (
@@ -568,6 +645,13 @@ $("#editor-form").addEventListener("input", (e) => {
   }
 });
 $("#editor-form").addEventListener("change", (e) => {
+  if (formMode === "outlook") {
+    if (e.target.name === "outlookFile") previewOutlookContacts(e.target);
+    if (e.target.name === "outlookContact") {
+      e.currentTarget.querySelector("button[type=submit]").disabled =
+        !e.currentTarget.querySelector("[name=outlookContact]:checked");
+    }
+  }
   if (formMode === "activity" && e.target.name === "contactId") {
     const c = state.contacts.find((c) => c.id === e.target.value);
     const { owner, nextStep, followUp } = e.currentTarget.elements;
@@ -618,10 +702,16 @@ document.addEventListener("input", (e) => {
   }
 });
 function updateContacts() {
-  $("#contact-results").innerHTML = groupedContactDirectory(filteredContacts());
-  $("#contact-count").textContent = `${filteredContacts().length} leads`;
+  const matches = filteredContacts();
+  $("#contact-results").innerHTML = groupedContactDirectory(matches);
+  $("#contact-count").textContent = `${matches.length} leads`;
 }
 document.addEventListener("change", (e) => {
+  if (e.target.id === "search-fields") {
+    searchFields = e.target.value;
+    $("#search").placeholder = searchPlaceholder();
+    updateContacts();
+  }
   if (e.target.id === "type-filter") {
     typeFilter = e.target.value;
     updateContacts();
