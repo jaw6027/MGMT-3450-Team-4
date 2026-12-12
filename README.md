@@ -28,18 +28,32 @@ To bring in Outlook contacts, export contacts from Outlook as an English-languag
 
 The initial marketing campaigns are illustrative. The six former Ohio sample businesses and their linked outreach have been removed; new workspaces start with researched California prospects and no recorded outreach or sales.
 
+## Hand off the workspace to Jessica
+
+1. **Review a small batch of prospects before contacting them.** Open each lead’s public contact page or official website with Jessica. Confirm the company still operates, that Wishbones can supply the proposed product, and which inbox, form, or phone number should be used. Update the lead’s public contact details and record the review date, reviewer, and any unresolved questions in **Notes**. Assign an owner and a next step for leads Jessica wants to pursue.
+2. **Add the campaigns Jessica approves.** For each example she provides, use **Marketing → Add campaign** and record the audience, channel, planned budget, start date, owner, and approval date. Put the audience, owner, and approval date in **Notes**. Keep the campaign **Planned** until it starts. Link relevant leads using **Source campaign** and record how each inquiry arrived. The starter campaigns are illustrative examples.
+3. **Update the records after each conversation.** Log the outcome, next action, owner, and follow-up date. Change the sales stage as the relationship progresses. Review due and unassigned reminders together each week, then export a dated backup to a location Jessica approves.
+
+### Move records to another browser or computer
+
+1. In the source browser, open **Customers & leads → Export backup**. Keep the downloaded JSON file somewhere you can retrieve it securely.
+2. Open the dashboard in the destination browser and select **Customers & leads → Restore backup**. If the destination already has records you want to keep, use **Export current workspace** in the restore dialog first.
+3. Select the source JSON and review the counts for leads, campaigns, and outreach entries. Click **Replace workspace** when you’re ready. Open a known lead, check its campaign and activity history, then reload to confirm it’s saved in the destination browser.
+
+Restore replaces the destination workspace as a whole. When restoring an older backup, the app applies the usual California catalog updates and removes Ohio records and their linked activity. Use one browser as the working copy after the handoff and keep the source backup until you’ve verified the transfer.
+
 ## Data and reporting
 
 - Records are saved in `localStorage` in the current browser, under `wishbones.workspace.v1`, after an edit. Refreshing preserves saved edits. Tabs on the same origin synchronize saved changes; an open edit dialog closes when another tab changes the data.
 - Different browsers, devices, and hosted addresses do **not** share data. Clearing browser storage removes saved records. There is no login, backend database, or automatic cloud backup.
-- **Export backup** on the customer directory downloads the workspace as JSON for manual safekeeping or a future migration. There is no in-app import yet. Do not commit an export containing private information to GitHub.
+- **Export backup** downloads the workspace as JSON; **Restore backup** transfers that file to another browser. Keep private exports out of GitHub.
 - A lead can have one source campaign. Source and inquiry details are entered manually; there are no advertising, email, e-commerce, or analytics integrations.
 - **Open opportunities** are leads in Qualified or Proposal. **Open pipeline value** is the sum of their estimated USD values.
 - Campaign opportunity counts include Qualified, Proposal, and Won. **Won value** is the sum of recorded Won deal values, not verified revenue, payments, or profit.
 - Campaign budgets are planned amounts, not recorded expenditure. The dashboard does not claim marketing ROI.
 - Due reminders include today and overdue dates in the browser's local calendar, excluding Won and Lost leads.
 
-Before entering live nonpublic information, agree on confidentiality and access with Jessica and add authentication, authorization, secure shared storage, backup/restore, and an appropriate hosting arrangement. Keep private customer data and credentials out of this repository. Public research and fictional data are sufficient for reviewing this prototype.
+Before entering live nonpublic information, agree on confidentiality and access with Jessica and add authentication, authorization, secure shared storage, and an appropriate hosting arrangement. Keep private customer data and credentials out of this repository. Public research and fictional data are sufficient for reviewing this prototype.
 
 ## Tests
 
@@ -59,7 +73,7 @@ npm run test:e2e
 
 If Chromium is installed at `/usr/bin/chromium`, the tests automatically use it and the browser download is unnecessary. Alternatively set `CHROMIUM_PATH` to the Chromium executable. The browser tests start their own isolated server on port 3107 and use fresh browser contexts without altering a user's saved workspace.
 
-Tests cover campaign attribution, pipeline calculations, date reminders, complete lead/outreach/campaign editing and persistence, backup download, input escaping, empty search results, mobile overflow, and development-server file restrictions.
+Tests cover campaign attribution, pipeline calculations, date reminders, complete lead/outreach/campaign editing and persistence, backup transfer between browser profiles, input escaping, empty search results, mobile overflow, and development-server file restrictions.
 
 ## Team development
 

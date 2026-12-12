@@ -203,7 +203,7 @@ function contacts() {
     heading(
       "Good relationships start here.",
       "Browse prospects by customer type, alphabetized within each group.",
-      `<button class="button secondary" id="export-data">↓ Export backup</button><button class="button secondary" data-add="outlook">Import Outlook contacts</button>${addContactButton}`,
+      `<button class="button secondary" id="export-data" data-export-backup>↓ Export backup</button><button class="button secondary" data-add="backup">Restore backup</button><button class="button secondary" data-add="outlook">Import Outlook contacts</button>${addContactButton}`,
     ) +
     `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="${searchPlaceholder()}" value="${esc(search)}"><select id="search-fields" aria-label="Search by"><option value="company" ${searchFields === "company" ? "selected" : ""}>Company name</option><option value="details" ${searchFields === "details" ? "selected" : ""}>Company and details</option></select><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${matches.length} leads</span></div><div id="contact-results">${groupedContactDirectory(matches)}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
   );
@@ -373,7 +373,55 @@ function followupFields(c) {
 }
 let formMode = "",
   editId = "",
-  outlookPreview = [];
+  outlookPreview = [],
+  backupPreview = null;
+function openBackupRestore() {
+  backupPreview = null;
+  $("#dialog-title").textContent = "Restore workspace backup";
+  $("#form-fields").innerHTML = `
+    <p>This replaces the leads, campaigns, and outreach history in this browser with the records from your backup. Export the current workspace first if you need to keep it.</p>
+    <p><button type="button" class="button secondary" data-export-backup>Export current workspace</button></p>
+    <label class="field">Wishbones backup file<input type="file" name="backupFile" accept=".json,application/json" required></label>
+    <p id="backup-summary" role="status"></p>`;
+  const submit = $("#editor-form button[type=submit]");
+  submit.textContent = "Replace workspace";
+  submit.disabled = true;
+  $("#editor").showModal();
+}
+async function previewBackup(input) {
+  backupPreview = null;
+  const summary = $("#backup-summary");
+  const submit = $("#editor-form button[type=submit]");
+  summary.textContent = "";
+  $("#form-error").textContent = "";
+  submit.disabled = true;
+  const file = input.files[0];
+  if (!file) return;
+
+  let next;
+  try {
+    const candidate = JSON.parse(await file.text());
+    if (
+      validateState(candidate) &&
+      [candidate.contacts, candidate.campaigns, candidate.activities].every((records) => {
+        const ids = records.map((record) => record.id);
+        return ids.every((id) => id.trim()) && new Set(ids).size === ids.length;
+      })
+    ) {
+      next = addCaliforniaProspects(candidate);
+    }
+  } catch {
+    // Unreadable or malformed files cannot be restored.
+  }
+  if (!input.isConnected || !$("#editor").open || input.files[0] !== file) return;
+  if (!next) {
+    $("#form-error").textContent = "Choose a valid JSON file created with Wishbones Export backup. Your workspace has not changed.";
+    return;
+  }
+  backupPreview = next;
+  summary.textContent = `Backup ready. Leads ${next.contacts.length} · Campaigns ${next.campaigns.length} · Outreach entries ${next.activities.length}`;
+  submit.disabled = false;
+}
 function openOutlookImport() {
   outlookPreview = [];
   $("#dialog-title").textContent = "Import Outlook contacts";
@@ -437,6 +485,10 @@ function openForm(mode, id = "") {
   $("#editor-form button[type=submit]").disabled = false;
   if (mode === "outlook") {
     openOutlookImport();
+    return;
+  }
+  if (mode === "backup") {
+    openBackupRestore();
     return;
   }
   let fields = "";
@@ -591,6 +643,15 @@ $("#editor-form").addEventListener("submit", (e) => {
     saveOutlookContacts(form);
     return;
   }
+  if (formMode === "backup") {
+    if (backupPreview && commit(backupPreview)) {
+      backupPreview = null;
+      $("#editor").close();
+      render();
+      toast("Workspace restored in this browser.");
+    }
+    return;
+  }
   const values = Object.fromEntries(new FormData(form));
   Object.keys(values).forEach((k) => (values[k] = values[k].trim()));
   if (
@@ -665,6 +726,9 @@ $("#editor-form").addEventListener("input", (e) => {
   }
 });
 $("#editor-form").addEventListener("change", (e) => {
+  if (formMode === "backup" && e.target.name === "backupFile") {
+    previewBackup(e.target);
+  }
   if (formMode === "outlook") {
     if (e.target.name === "outlookFile") previewOutlookContacts(e.target);
     if (e.target.name === "outlookContact") {
@@ -688,7 +752,7 @@ $("#about-demo").onclick = () => {
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.add("hidden");
   $("#form-fields").innerHTML =
-    "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, email delivery, advertising integrations, or payment records. Clearing browser data removes saved edits.</p><p>Use the customer directory’s <strong>Export backup</strong> button to download a JSON copy of your records. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
+    "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, email delivery, advertising integrations, or payment records. Clearing browser data removes saved edits.</p><p>In <strong>Customers &amp; leads</strong>, choose <strong>Export backup</strong> to save a JSON copy. To move those records, choose <strong>Restore backup</strong> in the destination browser. Export any records you want to keep from that browser before replacing its workspace. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
   $("#editor").showModal();
 };
 document.addEventListener("click", (e) => {
@@ -700,7 +764,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.followUp) openForm("followup", b.dataset.followUp);
   if (b.dataset.editContact) openForm("contact", b.dataset.editContact);
   if (b.dataset.editCampaign) openForm("campaign", b.dataset.editCampaign);
-  if (b.id === "export-data") {
+  if (b.hasAttribute("data-export-backup")) {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
       type: "application/json",
     });

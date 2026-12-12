@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { dateLabel, shiftDate, today } from "../src/model.js";
 import { sampleWorkspace } from "./fixtures/sample-workspace.js";
 const port = 3107,
@@ -152,7 +153,41 @@ test("complete campaign → lead → outreach → won sale workflow persists and
     .click();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export backup" }).click();
-  assert.match((await download).suggestedFilename(), /^wishbones-backup-/);
+  const backup = await download;
+  assert.match(backup.suggestedFilename(), /^wishbones-backup-/);
+  const buffer = await readFile(await backup.path());
+  const expected = JSON.parse(buffer.toString("utf8"));
+
+  const destination = await browser.newPage();
+  await destination.goto(base + "/#contacts");
+  const savedWorkspace = () => destination.evaluate(() =>
+    JSON.parse(localStorage.getItem("wishbones.workspace.v1")),
+  );
+  const openRestore = () => destination.getByRole("button", { name: "Restore backup", exact: true }).click();
+  const restore = destination.getByRole("dialog", { name: "Restore workspace backup" });
+  const input = restore.getByLabel("Wishbones backup file");
+  const replace = restore.getByRole("button", { name: "Replace workspace" });
+  const upload = () => input.setInputFiles({ name: backup.suggestedFilename(), mimeType: "application/json", buffer });
+
+  await openRestore();
+  const before = await savedWorkspace();
+  await input.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await restore.getByRole("alert").filter({ hasText: "Choose a valid JSON file" }).waitFor();
+  assert.equal(await replace.isDisabled(), true);
+  await upload();
+  await restore.getByRole("status").filter({ hasText: /Backup ready\..*Outreach entries 1/ }).waitFor();
+  await restore.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.deepEqual(await savedWorkspace(), before);
+
+  await openRestore();
+  await upload();
+  await replace.click();
+  await destination.getByRole("status").filter({ hasText: "Workspace restored in this browser." }).waitFor();
+  await destination.reload();
+  assert.deepEqual(await savedWorkspace(), expected);
+  await destination.getByRole("button", { name: "Test Bistro", exact: true }).click();
+  assert.match(await destination.getByRole("dialog").textContent(), /Test chef campaign.*Buyer asked about domestic supply/s);
+  await destination.close();
   assert.deepEqual(errors, []);
   await page.close();
 });
