@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { chromium } from "playwright";
 import { existsSync } from "node:fs";
 import { dateLabel, shiftDate, today } from "../src/model.js";
+import { sampleWorkspace } from "./fixtures/sample-workspace.js";
 const port = 3107,
   base = `http://127.0.0.1:${port}`;
 let browser, server;
@@ -211,6 +212,36 @@ test("quick prospect entry, searchable outreach, and standalone follow-ups stay 
   assert.match(await history.textContent(), /Requested details on sample sizes/);
   await history.getByRole("button", { name: "Sample Orchard Kitchen", exact: true }).click();
   assert.match(await dialog.textContent(), /Send sample sizes/);
+  await page.close();
+});
+test("follow-up planner combines team owner and due-date filters", async () => {
+  const page = await browser.newPage();
+  const workspace = sampleWorkspace();
+  const lead = { ...workspace.contacts[0], location: "Sample City, CA" };
+  workspace.activities = [];
+  workspace.contacts = [
+    { ...lead, id: "due", business: "Sample Due", owner: "Dana & Co", stage: "New", followUp: today() },
+    { ...lead, id: "later", business: "Sample Later", owner: "Dana & Co", stage: "New", followUp: shiftDate(2) },
+    { ...lead, id: "unassigned", business: "Sample Unassigned", owner: "", stage: "Contacted", followUp: shiftDate(-1) },
+    { ...lead, id: "won", business: "Sample Won", owner: "Dana & Co", stage: "Won", followUp: today() },
+  ];
+  await page.addInitScript((data) => {
+    localStorage.setItem("wishbones.workspace.v1", JSON.stringify(data));
+  }, workspace);
+  await page.goto(base + "/#outreach");
+
+  const owner = page.getByLabel("Team owner for reminders");
+  const date = page.getByLabel("Filter follow-ups");
+  const names = () => page.locator("#followup-results .business-button").allTextContents();
+  assert.deepEqual(await names(), ["Sample Unassigned", "Sample Due", "Sample Later"]);
+  await owner.selectOption({ label: "Dana & Co" });
+  assert.deepEqual(await names(), ["Sample Due", "Sample Later"]);
+  await date.selectOption("due");
+  assert.deepEqual(await names(), ["Sample Due"]);
+  await owner.selectOption({ label: "Unassigned" });
+  assert.deepEqual(await names(), ["Sample Unassigned"]);
+  await owner.selectOption({ label: "All team owners" });
+  assert.deepEqual(await names(), ["Sample Unassigned", "Sample Due"]);
   await page.close();
 });
 test("company initials and partial names find businesses, and row editing updates their category", async () => {

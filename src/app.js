@@ -42,6 +42,7 @@ let page = "overview",
   productFilter = "",
   stageFilter = "",
   followFilter = "",
+  followOwner = "",
   toastTimer;
 const names = {
   overview: "Overview",
@@ -101,10 +102,14 @@ function contactTable(contacts) {
 }
 
 function followupTable(contacts) {
-  if (!contacts.length)
+  if (!contacts.length) {
+    if (page === "outreach" && followOwner) {
+      return empty("No follow-ups match the selected filters.");
+    }
     return empty(followFilter === "due" && page === "outreach"
       ? "No follow-ups are due today or overdue."
       : "No follow-ups scheduled.");
+  }
   return `<div class="table-wrap"><table><thead><tr><th>Business</th><th>Owner</th><th>Next step</th><th>Next follow-up</th><th>Actions</th></tr></thead><tbody>${contacts.map((c) => `
     <tr>
       <td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small></td>
@@ -234,20 +239,35 @@ function activityList(activities) {
     .join("")}</div>`;
 }
 function followups() {
-  let cs = state.contacts.filter(
-    (c) => c.followUp && !["Won", "Lost"].includes(c.stage),
-  );
-  if (followFilter === "due") cs = cs.filter((c) => isDue(c));
-  return cs.sort((a, b) => a.followUp.localeCompare(b.followUp));
+  return state.contacts
+    .filter((c) =>
+      c.followUp &&
+      !["Won", "Lost"].includes(c.stage) &&
+      (followFilter !== "due" || isDue(c)) &&
+      (!followOwner || followOwner === `owner:${c.owner.trim()}`),
+    )
+    .sort((a, b) => a.followUp.localeCompare(b.followUp));
 }
 function outreach() {
+  const owners = [...new Set(state.contacts.map((c) => c.owner.trim()).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b));
+  if (followOwner && followOwner !== "owner:" && !owners.includes(followOwner.slice("owner:".length))) {
+    followOwner = "";
+  }
   return (
     heading(
       "Every conversation counts.",
       "Keep a record of what happened — and what happens next.",
       addActivityButton,
     ) +
-    `<div class="toolbar"><select id="follow-filter" aria-label="Filter follow-ups"><option value="">All scheduled follow-ups</option><option value="due" ${followFilter === "due" ? "selected" : ""}>Due today & overdue</option></select></div><div id="followup-results">${followupPlanner()}</div>` +
+    `<div class="toolbar">
+      <select id="follow-filter" aria-label="Filter follow-ups"><option value="">All scheduled follow-ups</option><option value="due" ${followFilter === "due" ? "selected" : ""}>Due today & overdue</option></select>
+      <select id="follow-owner" aria-label="Team owner for reminders">
+        <option value="">All team owners</option>
+        <option value="owner:" ${followOwner === "owner:" ? "selected" : ""}>Unassigned</option>
+        ${owners.map((owner) => `<option value="owner:${esc(owner)}" ${followOwner === `owner:${owner}` ? "selected" : ""}>${esc(owner)}</option>`).join("")}
+      </select>
+    </div><div id="followup-results">${followupPlanner()}</div>` +
     panel(
       "Outreach history",
       "Recording activity does not send messages or contact anyone.",
@@ -724,8 +744,9 @@ document.addEventListener("change", (e) => {
     stageFilter = e.target.value;
     updateContacts();
   }
-  if (e.target.id === "follow-filter") {
-    followFilter = e.target.value;
+  if (e.target.id === "follow-filter" || e.target.id === "follow-owner") {
+    followFilter = $("#follow-filter").value;
+    followOwner = $("#follow-owner").value;
     $("#followup-results").innerHTML = followupPlanner();
   }
   if (e.target.dataset.stage) {
