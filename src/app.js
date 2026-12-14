@@ -1,3 +1,5 @@
+import { outlookAddresses } from "./outlook-mail.js";
+import { mountOutlook } from "./outlook-view.js";
 import { outlookLeads, newOutlookLeads } from "./outlook.js";
 import { addCaliforniaProspects } from "./prospects.js";
 import {
@@ -198,7 +200,7 @@ function contacts() {
     heading(
       "Good relationships start here.",
       "Browse prospects by customer type, alphabetized within each group.",
-      `<button class="button secondary" id="export-data">↓ Export backup</button><button class="button secondary" data-add="outlook">Import Outlook contacts</button>${addContactButton}`,
+      `<button class="button secondary" id="export-data">↓ Export backup</button><button class="button secondary" data-add="outlook">Import Outlook contacts</button><button class="button secondary" data-add="outlook-connect">Connect Outlook</button>${addContactButton}`,
     ) +
     `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="${searchPlaceholder()}" value="${esc(search)}"><select id="search-fields" aria-label="Search by"><option value="company" ${searchFields === "company" ? "selected" : ""}>Company name</option><option value="details" ${searchFields === "details" ? "selected" : ""}>Company and details</option></select><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${matches.length} leads</span></div><div id="contact-results">${groupedContactDirectory(matches)}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
   );
@@ -354,6 +356,7 @@ function followupFields(c) {
 let formMode = "",
   editId = "",
   outlookPreview = [];
+let closeOutlookView;
 function openOutlookImport() {
   outlookPreview = [];
   $("#dialog-title").textContent = "Import Outlook contacts";
@@ -410,11 +413,21 @@ function saveOutlookContacts(form) {
   toast(`Imported ${leads.length} ${leads.length === 1 ? "lead" : "leads"} to this browser.`);
 }
 function openForm(mode, id = "") {
+  closeOutlookView?.();
   formMode = mode;
   editId = id;
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.remove("hidden");
   $("#editor-form button[type=submit]").disabled = false;
+  if (mode === "outlook-connect") {
+    formMode = "";
+    $("#dialog-title").textContent = "Connect Outlook";
+    $("#editor-form .dialog-actions").classList.add("hidden");
+    $("#form-fields").innerHTML = '<section id="outlook-panel" aria-label="Outlook connection"></section>';
+    $("#editor").showModal();
+    closeOutlookView = mountOutlook($("#outlook-panel"), null, esc);
+    return;
+  }
   if (mode === "outlook") {
     openOutlookImport();
     return;
@@ -521,6 +534,7 @@ function openForm(mode, id = "") {
 function showDetail(id) {
   const c = state.contacts.find((c) => c.id === id);
   if (!c) return;
+  closeOutlookView?.();
   formMode = "";
   $("#dialog-title").textContent = c.business;
   $("#form-error").textContent = "";
@@ -557,10 +571,15 @@ function showDetail(id) {
     <button type="button" class="button secondary" data-edit-contact="${esc(id)}">Edit customer lead</button>
   </div>`;
   $("#form-fields").innerHTML =
-    `${badge(c.stage)}${actions}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}<div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
+    `${badge(c.stage)}${actions}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}<section class="detail-activity" aria-labelledby="outlook-history-title"><h3 id="outlook-history-title">Outlook email history</h3><div id="outlook-panel"></div></section><div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
   if (!$("#editor").open) $("#editor").showModal();
   $("#editor").scrollTop = 0;
   $("#form-fields [data-log]")?.focus();
+  const company = c.business.trim().toLowerCase();
+  const addresses = outlookAddresses(state.contacts
+    .filter((contact) => contact.business.trim().toLowerCase() === company)
+    .map((contact) => contact.email));
+  closeOutlookView = mountOutlook($("#outlook-panel"), addresses, esc);
 }
 $("#editor-form").addEventListener("submit", (e) => {
   e.preventDefault();
@@ -662,13 +681,18 @@ $("#editor-form").addEventListener("change", (e) => {
 });
 $("#close-dialog").onclick = $("#cancel-dialog").onclick = () =>
   $("#editor").close();
+$("#editor").addEventListener("close", () => {
+  if ($("#editor").open) return;
+  closeOutlookView?.();
+  closeOutlookView = undefined;
+});
 $("#about-demo").onclick = () => {
   formMode = "";
   $("#dialog-title").textContent = "About this prototype";
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.add("hidden");
   $("#form-fields").innerHTML =
-    "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, email delivery, advertising integrations, or payment records. Clearing browser data removes saved edits.</p><p>Use the customer directory’s <strong>Export backup</strong> button to download a JSON copy of your records. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
+    "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, advertising integrations, or payment records. Outlook access requires Microsoft sign-in when configured. Email history is read from Outlook and stays out of workspace backups. Clearing browser data removes saved edits.</p><p>Use the customer directory’s <strong>Export backup</strong> button to download a JSON copy of your records. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
   $("#editor").showModal();
 };
 document.addEventListener("click", (e) => {

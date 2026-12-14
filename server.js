@@ -22,7 +22,7 @@ const server = createServer(async (req, res) => {
     if (
       !file.startsWith(root) ||
       relative.split(sep).some((p) => p.startsWith(".")) ||
-      !["index.html", "src"].includes(relative.split(sep)[0])
+      !["index.html", "outlook-auth.html", "src"].includes(relative.split(sep)[0])
     ) {
       res.writeHead(404).end("Not found");
       return;
@@ -34,7 +34,7 @@ const server = createServer(async (req, res) => {
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy":
-          "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+          `default-src 'self'; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com; frame-src 'self' https://login.microsoftonline.com; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors ${relative === "outlook-auth.html" ? "'self'" : "'none'"}`,
       })
       .end(body);
   } catch {

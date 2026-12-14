@@ -407,3 +407,133 @@ test("saved Ohio businesses are removed while California edits and outreach surv
   assert.ok(saved.contacts.every(c => !old.contacts.slice(0, 6).some(o => o.id === c.id)));
   await page.close();
 });
+
+test("Outlook connects, matches company mail, reads messages as text, and disconnects", async () => {
+  const page = await browser.newPage();
+  const fixtureId = "82a0e4c7-904d-42ff-a2ad-c9267e094d1c";
+  await page.route("**/src/outlook-config.js", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `export const outlookClientId = "${fixtureId}";`,
+  }));
+  await page.route("**/src/vendor/msal-browser.min.js", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `const account = { username: "jessica@example.com" };
+      globalThis.msal = {
+        PublicClientApplication: class {
+          async initialize() {}
+          getActiveAccount() { return this.active; }
+          async loginPopup(request) {
+            if (request.scopes.join() !== "Mail.Read") throw Error("Expected read-only scope");
+            return { account };
+          }
+          setActiveAccount(value) { this.active = value; }
+          async acquireTokenSilent() { return { accessToken: "test-token" }; }
+          async clearCache() {}
+        },
+      };`,
+  }));
+  const address = (value) => ({ emailAddress: { address: value } });
+  let listRequests = 0;
+  const sender = address("buyer@example.com");
+  const incoming = {
+    id: "in-message", internetMessageId: "incoming", subject: "Sample order",
+    from: sender, sentDateTime: "2026-12-11T12:00:00Z",
+    webLink: "https://outlook.office.com/mail/deeplink/read/in-message",
+  };
+  await page.route("https://graph.microsoft.com/**", (route) => {
+    const headers = route.request().headers();
+    assert.equal(headers.authorization, "Bearer test-token");
+    const url = new URL(route.request().url());
+    const json = (payload) => route.fulfill({
+      json: payload,
+      headers: { "access-control-allow-origin": "*" },
+    });
+    if (url.pathname.endsWith("/in-message")) {
+      assert.match(headers.prefer, /outlook.body-content-type="text"/);
+      return json({ body: { contentType: "text", content: "<img src=x> Private email text" } });
+    }
+    listRequests++;
+    if (url.searchParams.has("$skiptoken")) return json({ value: [
+      incoming,
+      { id: "sent", subject: "Our reply", from: address("jessica@example.com"), toRecipients: [sender], sentDateTime: "2026-12-12T12:00:00Z" },
+    ] });
+    assert.equal(url.searchParams.get("$search"), '"participants:buyer@example.com"');
+    return json({
+      value: [
+        incoming,
+        { id: "unrelated", subject: "Unrelated private message", from: address("other@example.com") },
+        { id: "draft", subject: "Unsent draft", toRecipients: [sender], isDraft: true },
+      ],
+      "@odata.nextLink": "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=test",
+    });
+  });
+
+  await page.goto(base + "/#contacts");
+  await page.getByRole("button", { name: "Connect Outlook", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Connect Outlook", exact: true }).click();
+  await dialog.getByText("Connected as jessica@example.com.", { exact: false }).waitFor();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+
+  await page.getByRole("button", { name: "Add business" }).click();
+  await page.getByLabel("Business name").fill("Outlook Test Bistro");
+  await page.getByLabel("Email", { exact: true }).fill("BUYER@example.com");
+  await page.getByRole("button", { name: "Save record" }).click();
+  await dialog.getByText("2 matching emails", { exact: true }).waitFor();
+  assert.deepEqual(await dialog.locator(".outlook-message summary strong").allTextContents(), ["Our reply", "Sample order"]);
+  await dialog.getByText("Sample order", { exact: true }).click();
+  await dialog.getByText("<img src=x> Private email text", { exact: true }).waitFor();
+  assert.equal(await dialog.locator(".outlook-message img").count(), 0);
+  assert.equal(listRequests, 2);
+  await dialog.getByRole("button", { name: "Refresh emails" }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-outlook="refresh"]').disabled);
+  assert.equal(listRequests, 4);
+  assert.doesNotMatch(await page.evaluate(() => localStorage.getItem("wishbones.workspace.v1")), /Private email text|Sample order|test-token/);
+  await dialog.getByRole("button", { name: "Disconnect Outlook" }).click();
+  await dialog.getByRole("button", { name: "Connect Outlook", exact: true }).waitFor();
+  assert.equal(await dialog.locator(".outlook-message").count(), 0);
+  await page.close();
+});
+
+test("Connect Outlook uses Microsoft's authorization endpoint with PKCE and a project-local redirect", async () => {
+  const page = await browser.newPage();
+  const context = page.context();
+  const clientId = "82a0e4c7-904d-42ff-a2ad-c9267e094d1c";
+  const authority = "https://login.microsoftonline.com/common";
+  const authorize = authority + "/oauth2/v2.0/authorize";
+  await page.route("**/src/outlook-config.js", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `export const outlookClientId = "${clientId}";`,
+  }));
+  let captureRequest;
+  const requested = new Promise((resolve) => { captureRequest = resolve; });
+  await context.route("https://login.microsoftonline.com/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith("/authorize")) {
+      captureRequest(url);
+      return route.fulfill({ contentType: "text/html", body: "<p>Test sign-in</p>" });
+    }
+    return route.fulfill({
+      json: {
+        authorization_endpoint: authorize,
+        token_endpoint: authority + "/oauth2/v2.0/token",
+        issuer: authority + "/v2.0",
+        jwks_uri: authority + "/discovery/v2.0/keys",
+      },
+      headers: { "access-control-allow-origin": "*" },
+    });
+  });
+  await page.goto(base + "/#contacts");
+  await page.getByRole("button", { name: "Connect Outlook", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Connect Outlook", exact: true }).click();
+  const url = await Promise.race([
+    requested,
+    page.waitForTimeout(5000).then(() => { throw Error("Microsoft authorization was never opened"); }),
+  ]);
+  assert.equal(url.origin + url.pathname, authorize);
+  assert.equal(url.searchParams.get("client_id"), clientId);
+  assert.equal(url.searchParams.get("redirect_uri"), base + "/outlook-auth.html");
+  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
+  assert.match(url.searchParams.get("scope"), /\bMail.Read\b/);
+  await context.close();
+});

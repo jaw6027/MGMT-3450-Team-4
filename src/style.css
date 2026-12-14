@@ -1125,3 +1125,24 @@ dialog::backdrop {
   display: block;
   overflow-wrap: anywhere;
 }
+
+.outlook-actions {
+  margin-top: 8px;
+}
+.outlook-actions [hidden] {
+  display: none;
+}
+.outlook-message {
+  border-top: 1px solid #dde0d4;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.outlook-message summary {
+  cursor: pointer;
+}
+.outlook-message summary small {
+  display: block;
+}
+.outlook-message [data-message-body] {
+  white-space: pre-wrap;
+}

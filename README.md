@@ -26,6 +26,19 @@ In **Customers & leads**, type a company name or its first letter to find its re
 
 To bring in Outlook contacts, export contacts from Outlook as an English-language CSV. Select **Import Outlook contacts** and choose the contacts to add. The dashboard skips entries without a company name and duplicates matched by email or company and contact name. It saves selected contacts as new, uncategorized leads in the current browser.
 
+### Connect Outlook to company profiles
+
+Once configured, **Customers & leads → Connect Outlook** opens Microsoft sign-in. The user can approve read-only mailbox access with a work or personal Microsoft account. Opening a company automatically looks for past mail by exact saved contact email addresses, including addresses on other records with the same company name. The history refreshes while the profile is open and visible. Microsoft returns at most 1,000 results per address search. Expand a message to read its text or choose **Open in Outlook** to view the original.
+
+Outlook messages are fetched directly in the signed-in browser. They stay out of CRM storage and backups. The public demo has no mailbox connection until configured. The feature has no shared email history or background synchronization while the site is closed.
+
+1. In [Microsoft Entra](https://entra.microsoft.com/), register an app with **Accounts in any organizational directory and personal Microsoft accounts**.
+2. Under **Authentication**, add a **Single-page application** platform. Register the exact dashboard URL ending in `/outlook-auth.html`. For example, a dashboard at `https://crm.example.com/` uses `https://crm.example.com/outlook-auth.html`. For local testing, add `http://localhost:3000/outlook-auth.html` and open the dashboard on that origin. The redirect page must be served without a Cross-Origin-Opener-Policy header.
+3. Under **API permissions**, add Microsoft Graph **Delegated permissions → Mail.Read**. Work accounts may require their Microsoft administrator to allow consent. Do not create a client secret for this app.
+4. Set the public **Application (client) ID** in `src/outlook-config.js` and deploy. Use a Wishbones-controlled deployment for live customer information. Have the mailbox owner verify sign-in, sent and received mail, and disconnect.
+
+The pinned Microsoft Authentication Library 5.31.2 browser and redirect-bridge bundles in `src/vendor/` come from the `@azure/msal-browser` npm distribution. Its MIT license is included.
+
 The initial marketing campaigns are illustrative. The six former Ohio sample businesses and their linked outreach have been removed; new workspaces start with researched California prospects and no recorded outreach or sales.
 
 ## Data and reporting
@@ -33,7 +46,7 @@ The initial marketing campaigns are illustrative. The six former Ohio sample bus
 - Records are saved in `localStorage` in the current browser, under `wishbones.workspace.v1`, after an edit. Refreshing preserves saved edits. Tabs on the same origin synchronize saved changes; an open edit dialog closes when another tab changes the data.
 - Different browsers, devices, and hosted addresses do **not** share data. Clearing browser storage removes saved records. There is no login, backend database, or automatic cloud backup.
 - **Export backup** on the customer directory downloads the workspace as JSON for manual safekeeping or a future migration. There is no in-app import yet. Do not commit an export containing private information to GitHub.
-- A lead can have one source campaign. Source and inquiry details are entered manually; there are no advertising, email, e-commerce, or analytics integrations.
+- A lead can have one source campaign. Source and inquiry details are entered manually. The Outlook connection reads email history without sending emails or changing these details.
 - **Open opportunities** are leads in Qualified or Proposal. **Open pipeline value** is the sum of their estimated USD values.
 - Campaign opportunity counts include Qualified, Proposal, and Won. **Won value** is the sum of recorded Won deal values, not verified revenue, payments, or profit.
 - Campaign budgets are planned amounts, not recorded expenditure. The dashboard does not claim marketing ROI.
