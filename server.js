@@ -34,7 +34,7 @@ const server = createServer(async (req, res) => {
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy":
-          `default-src 'self'; connect-src 'self' https://login.microsoftonline.com https://graph.microsoft.com; frame-src 'self' https://login.microsoftonline.com; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors ${relative === "outlook-auth.html" ? "'self'" : "'none'"}`,
+          `default-src 'self'; connect-src 'self' https://*.supabase.co https://login.microsoftonline.com https://graph.microsoft.com; frame-src 'self' https://login.microsoftonline.com; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors ${relative === "outlook-auth.html" ? "'self'" : "'none'"}`,
       })
       .end(body);
   } catch {

@@ -39,9 +39,28 @@ Outlook messages are fetched directly in the signed-in browser. They stay out of
 
 The pinned Microsoft Authentication Library 5.31.2 browser and redirect-bridge bundles in `src/vendor/` come from the `@azure/msal-browser` npm distribution. Its MIT license is included.
 
+### Enable the invite-only shared CRM
+
+The dashboard runs in demo mode while both settings in `src/crm-config.js` are blank. A shared deployment uses a Wishbones-owned Supabase project for sign-in and shared storage. The database checks access on every read, write, and team change. A forwarded link cannot grant access.
+
+1. Create a Supabase project and run `supabase/migrations/001_invite_only_crm.sql` in its SQL editor. Use a project dedicated to this CRM because the migration restricts account creation to invited email addresses.
+2. In the SQL editor, substitute Jessica's own sign-in address and run the following once. This is the first admin invitation. Keep the actual address out of the public repository.
+
+   ```sql
+   insert into crm_private.members (email, role)
+   values (lower('owner@example.com'), 'admin');
+   ```
+
+3. Enable email sign-in, user signup, and email confirmations under Supabase Authentication. In both **Confirm signup** and **Magic link** templates, include the OTP using `{{ .Token }}`. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) so sign-in codes can reach employees outside the Supabase project team. Keep SMTP and database credentials in Supabase.
+4. Set the Project URL and its **publishable key** in `src/crm-config.js` and deploy. Supply no secret key to the browser. Check sign-in as Jessica and verify that another, uninvited address cannot open the workspace.
+5. To preserve existing records, export the browser workspace before turning shared mode on. After signing in as admin, select **Customers & leads → Manage CRM records → Restore backup**. Restore is available in an empty shared workspace.
+6. In the shared CRM, **Team access → Invite** assigns an email a role. **Open invitation email** opens a message Jessica can send with the dashboard link. The recipient signs in with a one-time code sent to their invited email. Changing a role or revoking an invitation applies on the next server request.
+
+Admins can export, restore and clear CRM records and manage invitations. Managers see and edit team records and can reassign leads. Sales representatives see and edit only their assigned companies and deals and can log outreach for those companies. Viewers get read-only CRM profiles and reports. The shared app shows Outlook only in the admin workspace, and mailbox access still requires the person's own Microsoft sign-in. Supabase billing stays in the Supabase organization account.
+
 The initial marketing campaigns are illustrative. The six former Ohio sample businesses and their linked outreach have been removed; new workspaces start with researched California prospects and no recorded outreach or sales.
 
-## Data and reporting
+## Demo data and reporting
 
 - Records are saved in `localStorage` in the current browser, under `wishbones.workspace.v1`, after an edit. Refreshing preserves saved edits. Tabs on the same origin synchronize saved changes; an open edit dialog closes when another tab changes the data.
 - Different browsers, devices, and hosted addresses do **not** share data. Clearing browser storage removes saved records. There is no login, backend database, or automatic cloud backup.

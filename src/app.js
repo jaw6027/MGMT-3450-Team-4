@@ -1,3 +1,8 @@
+import {
+  crmEnabled, hasCrmSession, closeCrmSession, crmSnapshot, saveCrm, saveCrmMember,
+} from "./crm-client.js";
+import { crmRoles, renderCrmSignIn, renderCrmTeam } from "./crm-view.js";
+import { disconnectOutlook } from "./outlook-mail.js";
 import { outlookAddresses } from "./outlook-mail.js";
 import { mountOutlook } from "./outlook-view.js";
 import { outlookLeads, newOutlookLeads } from "./outlook.js";
@@ -28,9 +33,17 @@ const esc = (v) =>
   );
 const $ = (s) => document.querySelector(s);
 let state,
+  workspace,
+  workspaceEpoch = 0,
+  saving = false,
   storageError = false;
+const role = () => workspace?.role;
+const canWrite = () => !crmEnabled || Boolean(role() && role() !== "viewer");
+const canManageRecords = () => !crmEnabled || ["admin", "manager"].includes(role());
+const canExport = () => !crmEnabled || role() === "admin";
+const canUseOutlook = () => !crmEnabled || role() === "admin";
 try {
-  const saved = localStorage.getItem(KEY);
+  const saved = crmEnabled ? null : localStorage.getItem(KEY);
   state = saved ? JSON.parse(saved) : seed();
   if (!validateState(state)) throw Error("Invalid saved data");
 } catch {
@@ -58,7 +71,79 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 4500);
 }
-function commit(next) {
+function applyCrmSnapshot(snapshot) {
+  if (!Object.hasOwn(crmRoles, snapshot?.role) || !validateState(snapshot.state, { validateRationale: false })) {
+    throw new Error("The shared workspace contains invalid records.");
+  }
+  workspace = snapshot;
+  state = snapshot.state;
+}
+
+function lockCrm(message) {
+  workspaceEpoch++;
+  workspace = undefined;
+  state = seed();
+  if ($("#editor").open) $("#editor").close();
+  closeOutlookView?.();
+  $("#form-fields").replaceChildren();
+  document.querySelector("nav").hidden = true;
+  $(".demo-banner").hidden = true;
+  $(".local-pill").textContent = "Invite-only CRM";
+  $("#crm-account").hidden = true;
+  $("#breadcrumb").textContent = "Sign in";
+  renderCrmSignIn($("#main"), loadCrm, message);
+}
+
+async function loadCrm(initial = true) {
+  const epoch = workspaceEpoch;
+  try {
+    const snapshot = await crmSnapshot();
+    if (epoch !== workspaceEpoch || (!initial && saving)) return;
+    const permissionChanged = role() !== snapshot.role || workspace?.email !== snapshot.email;
+    const revisionChanged = snapshot.revision !== workspace?.revision;
+    if (!initial && $("#editor").open && !permissionChanged) return;
+    if (initial || permissionChanged || revisionChanged) {
+      if ($("#editor").open) $("#editor").close();
+      if (permissionChanged && workspace && snapshot.role !== "admin") void disconnectOutlook().catch(() => {});
+      applyCrmSnapshot(snapshot);
+      document.querySelector("nav").hidden = false;
+      $("#crm-account").hidden = false;
+      $("#crm-user").textContent = `${snapshot.email} · ${crmRoles[snapshot.role]}`;
+      $("#crm-team").hidden = snapshot.role !== "admin";
+      $(".local-pill").textContent = "Shared CRM";
+      navigate();
+    }
+  } catch (error) {
+    if (epoch !== workspaceEpoch) return;
+    if ([401, 403].includes(error.status) || error.code === "42501") {
+      void closeCrmSession();
+      void disconnectOutlook().catch(() => {});
+      lockCrm("Ask Jessica to invite this email address before signing in.");
+    } else if (initial) {
+      lockCrm(error.message);
+    }
+  }
+}
+
+async function commit(next) {
+  if (crmEnabled) {
+    if (!canWrite() || saving) return false;
+    const epoch = workspaceEpoch;
+    saving = true;
+    try {
+      const snapshot = await saveCrm(next, workspace.revision);
+      if (epoch !== workspaceEpoch) return false;
+      applyCrmSnapshot(snapshot);
+      return true;
+    } catch (error) {
+      if (epoch !== workspaceEpoch) return false;
+      toast(error.message);
+      if ([401, 403].includes(error.status)) void loadCrm(false);
+      return false;
+    } finally {
+      saving = false;
+    }
+  }
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
     state = next;
@@ -86,10 +171,10 @@ const contactButton = (c) =>
 function heading(title, subtitle, actions = "") {
   return `<div class="page-heading"><div><p class="eyebrow">WISHBONES · GROWTH WORKSPACE</p><h1>${title}</h1><p class="subtitle">${subtitle}</p></div><div class="heading-actions">${actions}</div></div>`;
 }
-const addContactButton =
-  '<button class="button" data-add="contact">＋ Add business</button>';
-const addActivityButton =
-  '<button class="button" data-add="activity">＋ Log outreach</button>';
+const addContactButton = () => canManageRecords() ?
+  '<button class="button" data-add="contact">＋ Add business</button>' : "";
+const addActivityButton = () => canWrite() ?
+  '<button class="button" data-add="activity">＋ Log outreach</button>' : "";
 function stat(label, value, note, icon = "→", emphasis = false) {
   return `<div class="stat"><span class="stat-label">${label}</span><span class="stat-icon" aria-hidden="true">${icon}</span><strong class="stat-value">${value}</strong><span class="stat-note ${emphasis ? "emphasis" : ""}">${note}</span></div>`;
 }
@@ -133,7 +218,7 @@ function overview() {
     heading(
       "A little insight. A lot of potential.",
       "Your relationships, next steps, and growth opportunities — in one place.",
-      addContactButton,
+      addContactButton(),
     ) +
     `<div class="stat-grid">${stat("Customer leads", m.leads, "Across food and nonfood customer groups", "♧")}${stat("Open pipeline", money(m.pipeline), `${m.open} qualified or proposal opportunities`, "▥")}${stat("Follow-ups due", m.due, "Due today or overdue", "◷", true)}${stat("Won opportunity value", money(m.won), "Recorded deals · not payments", "◎")}</div>` +
     `<div class="two-col">${panel("Your sales pipeline", "A snapshot of every stage of the conversation.", `<div class="panel-body"><div class="pipeline-bars" role="img" aria-label="${esc(bars.map((b) => b.stage + ": " + b.count).join(", "))}">${bars.map((b) => `<div class="pipeline-bar"><strong>${b.count}</strong><div class="bar" data-height="${Math.max((b.count / max) * 110, 5)}"></div><small>${b.stage}</small></div>`).join("")}</div><div class="panel-summary"><span>From first hello to a lasting partnership</span><strong>${m.open} open opportunities</strong></div></div>`, '<a href="#pipeline" class="subtle-link">View pipeline →</a>')}${panel(
@@ -159,7 +244,7 @@ function overview() {
           .sort((a, b) => b.date.localeCompare(a.date))
           .slice(0, 3),
       ),
-      '<button class="text-button" data-add="activity">Log outreach →</button>',
+      canWrite() ? '<button class="text-button" data-add="activity">Log outreach →</button>' : "",
     )
   );
 }
@@ -200,7 +285,12 @@ function contacts() {
     heading(
       "Good relationships start here.",
       "Browse prospects by customer type, alphabetized within each group.",
-      `<button class="button secondary" id="export-data">↓ Export backup</button><button class="button secondary" data-add="outlook">Import Outlook contacts</button><button class="button secondary" data-add="outlook-connect">Connect Outlook</button>${addContactButton}`,
+      `
+        ${canExport() ? '<button class="button secondary" id="export-data">↓ Export backup</button>' : ""}
+        ${canManageRecords() ? '<button class="button secondary" data-add="outlook">Import Outlook contacts</button>' : ""}
+        ${canUseOutlook() ? '<button class="button secondary" data-add="outlook-connect">Connect Outlook</button>' : ""}
+        ${crmEnabled && role() === "admin" ? '<button class="button secondary" data-add="crm-backup">Manage CRM records</button>' : ""}
+        ${addContactButton()}`,
     ) +
     `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="${searchPlaceholder()}" value="${esc(search)}"><select id="search-fields" aria-label="Search by"><option value="company" ${searchFields === "company" ? "selected" : ""}>Company name</option><option value="details" ${searchFields === "details" ? "selected" : ""}>Company and details</option></select><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${matches.length} leads</span></div><div id="contact-results">${groupedContactDirectory(matches)}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
   );
@@ -211,7 +301,7 @@ function pipeline() {
     heading(
       "From first hello to opportunity.",
       "Track each relationship as it moves toward a potential sale.",
-      addContactButton,
+      addContactButton(),
     ) +
     `<div class="stat-grid">${stat("Open opportunities", m.open, "Qualified and proposal stages")}${stat("Potential value", money(m.pipeline), "Estimated open opportunity value")}${stat("Won value", money(m.won), "Recorded deal values; not booked revenue")}${stat("Closed deals", state.contacts.filter((c) => c.stage === "Won").length, "Opportunities marked won")}</div><div class="board">${STAGES.map(
       (s) => {
@@ -247,7 +337,7 @@ function outreach() {
     heading(
       "Every conversation counts.",
       "Keep a record of what happened — and what happens next.",
-      addActivityButton,
+      addActivityButton(),
     ) +
     `<div class="toolbar"><select id="follow-filter" aria-label="Filter follow-ups"><option value="">All scheduled follow-ups</option><option value="due" ${followFilter === "due" ? "selected" : ""}>Due today & overdue</option></select></div><div id="followup-results">${followupPlanner()}</div>` +
     panel(
@@ -272,7 +362,7 @@ function marketing() {
     heading(
       "Turn interest into opportunity.",
       "Connect marketing campaigns to customer inquiries and sales conversations.",
-      '<button class="button" data-add="campaign">＋ Add campaign</button>',
+      canManageRecords() ? '<button class="button" data-add="campaign">＋ Add campaign</button>' : "",
     ) +
     `<div class="stat-grid">${stat("Campaigns", state.campaigns.length, `${state.campaigns.filter((c) => c.status === "Active").length} active campaigns`)}${stat("Attributed leads", attributed.length, "Leads linked to a campaign")}${stat("Sales opportunities", opportunities.length, "Qualified, proposal, and won leads")}${stat("Planned budget", money(budget), "Campaign budgets; not actual spend")}</div><div class="campaign-grid">${state.campaigns
       .map((c) => {
@@ -288,7 +378,13 @@ function marketing() {
     `<div class="callout">Link a campaign when adding or editing a customer lead. These reports show attributed leads and deal values, not advertising-platform analytics or verified return on investment.</div>`
   );
 }
+function applyReadOnly() {
+  if (canWrite()) return;
+  $("#main").querySelectorAll("[data-edit-contact], [data-log], [data-follow-up]").forEach((button) => button.remove());
+  $("#main").querySelectorAll("[data-stage]").forEach((select) => { select.disabled = true; });
+}
 function render() {
+  if (crmEnabled && !workspace) return;
   $("#breadcrumb").textContent = names[page];
   document.title = `${names[page]} · Wishbones`;
   document.querySelectorAll("nav a").forEach((a) => {
@@ -299,6 +395,10 @@ function render() {
   $("#main").innerHTML = { overview, contacts, pipeline, outreach, marketing }[
     page
   ]();
+  applyReadOnly();
+  if (!canManageRecords()) {
+    $("#main").querySelectorAll("[data-edit-campaign]").forEach((button) => button.remove());
+  }
   document
     .querySelectorAll("[data-height]")
     .forEach((el) => (el.style.height = el.dataset.height + "px"));
@@ -307,6 +407,7 @@ function render() {
     .forEach((el) => (el.style.width = el.dataset.width + "%"));
 }
 function navigate() {
+  if (crmEnabled && !workspace) return;
   page = Object.hasOwn(names, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
@@ -348,6 +449,14 @@ function outreachContactOptions(query = "", selected = "") {
     const label = c.location ? `${c.business} · ${c.location}` : c.business;
     return `<option value="${esc(c.id)}" ${c.id === selected ? "selected" : ""}>${esc(label)}</option>`;
   }).join("")}`;
+}
+function assignmentField(contact) {
+  const assigned = contact.assignedEmail || "";
+  const team = workspace.team.filter((member) => member.active && member.role !== "viewer").map((member) => member.email);
+  if (assigned && !team.includes(assigned)) team.push(assigned);
+  return `<label class="field">Assigned employee<select name="assignedEmail">
+    <option value="">Unassigned</option>${options(team, assigned)}
+  </select></label>`;
 }
 function followupFields(c) {
   return field("Next follow-up", "followUp", c.followUp, "date") +
@@ -399,7 +508,7 @@ async function previewOutlookContacts(input) {
     $("#form-error").textContent = error.message;
   }
 }
-function saveOutlookContacts(form) {
+async function saveOutlookContacts(form) {
   const selected = new FormData(form).getAll("outlookContact");
   const leads = newOutlookLeads(selected.map((index) => outlookPreview[index]), state.contacts);
   if (!leads.length) return;
@@ -407,18 +516,35 @@ function saveOutlookContacts(form) {
     ...state,
     contacts: state.contacts.concat(leads.map((lead) => ({ ...lead, id: crypto.randomUUID() }))),
   };
-  if (!validateState(next) || !commit(next)) return;
+  if (!validateState(next, { validateRationale: !crmEnabled }) || !await commit(next)) return;
   $("#editor").close();
   render();
-  toast(`Imported ${leads.length} ${leads.length === 1 ? "lead" : "leads"} to this browser.`);
+  toast(`Imported ${leads.length} ${leads.length === 1 ? "lead" : "leads"} ${crmEnabled ? "to the shared CRM" : "to this browser"}.`);
 }
 function openForm(mode, id = "") {
+  if (mode === "outlook-connect" ? !canUseOutlook() :
+      mode === "crm-backup" ? role() !== "admin" :
+      !canWrite() || (["outlook", "campaign"].includes(mode) && !canManageRecords())
+        || (mode === "contact" && !id && !canManageRecords())) return;
   closeOutlookView?.();
   formMode = mode;
   editId = id;
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.remove("hidden");
   $("#editor-form button[type=submit]").disabled = false;
+  if (mode === "crm-backup") {
+    formMode = "";
+    $("#dialog-title").textContent = "Manage CRM records";
+    $("#editor-form .dialog-actions").classList.add("hidden");
+    $("#form-fields").innerHTML = `
+      <p class="help-text">Restore a Wishbones JSON backup into an empty workspace, or clear the CRM records while keeping team access.</p>
+      <label class="field">Workspace backup<input type="file" id="crm-backup-file" accept=".json,application/json"></label>
+      <button class="button secondary" type="button" id="crm-restore">Restore backup</button>
+      <label class="field">Type DELETE to clear all companies, outreach and campaigns<input id="crm-delete-confirmation"></label>
+      <button class="button secondary" type="button" id="crm-delete">Clear CRM records</button>`;
+    $("#editor").showModal();
+    return;
+  }
   if (mode === "outlook-connect") {
     formMode = "";
     $("#dialog-title").textContent = "Connect Outlook";
@@ -445,7 +571,8 @@ function openForm(mode, id = "") {
       field("Contact person", "person", c.person) +
       field("Email", "email", c.email, "email") +
       field("Phone", "phone", c.phone, "tel") +
-      field("Team owner", "owner", c.owner) +
+      (role() === "rep" ? "" : field("Team owner", "owner", c.owner)) +
+      (crmEnabled && canManageRecords() ? assignmentField(c) : "") +
       `<details class="form-details full"${id ? " open" : ""}><summary>Research, sales, and follow-up details</summary><div class="form-grid">` +
       field("Official website", "website", c.website, "url") +
       field("Public business contact page", "contactUrl", c.contactUrl, "url") +
@@ -455,7 +582,7 @@ function openForm(mode, id = "") {
       select("Product interest", "product", PRODUCTS, c.product) +
       select("Sales stage", "stage", STAGES, c.stage) +
       field("Estimated deal value (USD)", "value", c.value ?? 0, "number") +
-      campaignsSelect(c.campaignId) +
+      (role() === "rep" ? "" : campaignsSelect(c.campaignId)) +
       field("Inquiry / lead source", "source", c.source) +
       followupFields(c) +
       notes(c.notes) +
@@ -523,7 +650,7 @@ function openForm(mode, id = "") {
       followupFields(c || {});
   }
   $("#form-fields").innerHTML =
-    `<p class="help-text">* Required. Use fictional or approved business data. Saved to this browser only.</p><div class="form-grid">${fields}</div>`;
+    `<p class="help-text">* Required. ${crmEnabled ? "Saved to the shared CRM." : "Use fictional or approved business data. Saved to this browser only."}</p><div class="form-grid">${fields}</div>`;
   if (mode === "activity") $("#form-fields textarea").required = true;
   $("#editor-form button[type=submit]").textContent =
     mode === "followup" ? "Save follow-up" : "Save record";
@@ -552,6 +679,7 @@ function showDetail(id) {
     ["Phone", c.phone],
     ["Location", c.location],
     ["Team owner", c.owner],
+    ...(crmEnabled && canManageRecords() ? [["Assigned employee", c.assignedEmail]] : []),
     ["Product interest", c.product],
     ["Stage", c.stage],
     ["Estimated deal value", money(c.value)],
@@ -565,29 +693,30 @@ function showDetail(id) {
     ["Next step", c.nextStep],
     ["Notes", c.notes],
   ];
-  const actions = `<div class="detail-actions">
+  const actions = canWrite() ? `<div class="detail-actions">
     <button type="button" class="button" data-log="${esc(id)}">＋ Log outreach</button>
     <button type="button" class="button secondary" data-follow-up="${esc(id)}">Update follow-up</button>
     <button type="button" class="button secondary" data-edit-contact="${esc(id)}">Edit customer lead</button>
-  </div>`;
+  </div>` : "";
   $("#form-fields").innerHTML =
-    `${badge(c.stage)}${actions}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}<section class="detail-activity" aria-labelledby="outlook-history-title"><h3 id="outlook-history-title">Outlook email history</h3><div id="outlook-panel"></div></section><div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
+    `${badge(c.stage)}${actions}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}${canUseOutlook() ? '<section class="detail-activity" aria-labelledby="outlook-history-title"><h3 id="outlook-history-title">Outlook email history</h3><div id="outlook-panel"></div></section>' : ""}<div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
   if (!$("#editor").open) $("#editor").showModal();
   $("#editor").scrollTop = 0;
   $("#form-fields [data-log]")?.focus();
+  if (!canUseOutlook()) return;
   const company = c.business.trim().toLowerCase();
   const addresses = outlookAddresses(state.contacts
     .filter((contact) => contact.business.trim().toLowerCase() === company)
     .map((contact) => contact.email));
   closeOutlookView = mountOutlook($("#outlook-panel"), addresses, esc);
 }
-$("#editor-form").addEventListener("submit", (e) => {
+$("#editor-form").addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (!formMode) return;
+  if (!formMode || !canWrite() || saving) return;
   const form = e.currentTarget;
   if (!form.reportValidity()) return;
   if (formMode === "outlook") {
-    saveOutlookContacts(form);
+    await saveOutlookContacts(form);
     return;
   }
   const values = Object.fromEntries(new FormData(form));
@@ -603,7 +732,7 @@ $("#editor-form").addEventListener("submit", (e) => {
   }
   const next = structuredClone(state);
   let newContactId;
-  let message = "Record saved to this browser.";
+  let message = crmEnabled ? "Record saved to the shared CRM." : "Record saved to this browser.";
   if (formMode === "contact") {
     if (!validRationale(values.whyPotential || "")) {
       $("#form-error").textContent = "Explain the potential fit in no more than two sentences (600 characters maximum).";
@@ -617,7 +746,7 @@ $("#editor-form").addEventListener("submit", (e) => {
     else {
       next.contacts.push(record);
       newContactId = record.id;
-      message = "Prospect added to this browser.";
+      message = crmEnabled ? "Prospect added to the shared CRM." : "Prospect added to this browser.";
     }
   } else if (formMode === "campaign") {
     values.budget = Number(values.budget);
@@ -634,19 +763,19 @@ $("#editor-form").addEventListener("submit", (e) => {
     if (formMode === "activity") {
       const { date, channel, result, owner, notes } = values;
       next.activities.push({ id: crypto.randomUUID(), contactId: c.id, date, channel, result, owner, notes });
-      message = "Outreach logged to this browser.";
+      message = crmEnabled ? "Outreach logged to the shared CRM." : "Outreach logged to this browser.";
     } else {
       message = values.followUp ? "Follow-up updated." : "Next step saved without a reminder.";
     }
     c.followUp = values.followUp;
     c.nextStep = values.nextStep;
   }
-  if (!validateState(next)) {
+  if (!validateState(next, { validateRationale: !crmEnabled })) {
     $("#form-error").textContent =
       "The record could not be validated. Please check the fields.";
     return;
   }
-  if (commit(next)) {
+  if (await commit(next)) {
     if (!newContactId) $("#editor").close();
     render();
     if (newContactId) showDetail(newContactId);
@@ -695,7 +824,7 @@ $("#about-demo").onclick = () => {
     "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, advertising integrations, or payment records. Outlook access requires Microsoft sign-in when configured. Email history is read from Outlook and stays out of workspace backups. Clearing browser data removes saved edits.</p><p>Use the customer directory’s <strong>Export backup</strong> button to download a JSON copy of your records. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
   $("#editor").showModal();
 };
-document.addEventListener("click", (e) => {
+document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.add) openForm(b.dataset.add);
@@ -704,7 +833,14 @@ document.addEventListener("click", (e) => {
   if (b.dataset.followUp) openForm("followup", b.dataset.followUp);
   if (b.dataset.editContact) openForm("contact", b.dataset.editContact);
   if (b.dataset.editCampaign) openForm("campaign", b.dataset.editCampaign);
-  if (b.id === "export-data") {
+  if (b.id === "crm-team" && role() === "admin") openCrmTeam();
+  if (b.id === "crm-sign-out") {
+    lockCrm("You signed out.");
+    void closeCrmSession();
+    void disconnectOutlook().catch(() => {});
+  }
+  if (b.id === "crm-restore" || b.id === "crm-delete") await manageCrmRecords(b.id);
+  if (b.id === "export-data" && canExport()) {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
       type: "application/json",
     });
@@ -729,8 +865,9 @@ function updateContacts() {
   const matches = filteredContacts();
   $("#contact-results").innerHTML = groupedContactDirectory(matches);
   $("#contact-count").textContent = `${matches.length} leads`;
+  applyReadOnly();
 }
-document.addEventListener("change", (e) => {
+document.addEventListener("change", async (e) => {
   if (e.target.id === "search-fields") {
     searchFields = e.target.value;
     $("#search").placeholder = searchPlaceholder();
@@ -751,12 +888,13 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "follow-filter") {
     followFilter = e.target.value;
     $("#followup-results").innerHTML = followupPlanner();
+    applyReadOnly();
   }
-  if (e.target.dataset.stage) {
+  if (e.target.dataset.stage && canWrite()) {
     const next = structuredClone(state);
     next.contacts.find((c) => c.id === e.target.dataset.stage).stage =
       e.target.value;
-    if (commit(next)) {
+    if (await commit(next)) {
       render();
       toast("Sales stage updated.");
     } else render();
@@ -764,7 +902,7 @@ document.addEventListener("change", (e) => {
 });
 window.addEventListener("hashchange", navigate);
 window.addEventListener("storage", (e) => {
-  if (e.key === KEY) {
+  if (!crmEnabled && e.key === KEY) {
     try {
       const next = JSON.parse(e.newValue);
       if (validateState(next)) {
@@ -778,13 +916,72 @@ window.addEventListener("storage", (e) => {
     }
   }
 });
-// Do not write over storage that could not be read or validated.
-if (!storageError) {
-  const populated = addCaliforniaProspects(state);
-  if (populated !== state) commit(populated);
+function openCrmTeam() {
+  closeOutlookView?.();
+  formMode = "";
+  $("#dialog-title").textContent = "Team access";
+  $("#form-error").textContent = "";
+  $("#editor-form .dialog-actions").classList.add("hidden");
+  $("#editor").showModal();
+  const container = document.createElement("div");
+  $("#form-fields").replaceChildren(container);
+  renderCrmTeam(container, workspace, esc, async (email, memberRole, active) => {
+    const epoch = workspaceEpoch;
+    const snapshot = await saveCrmMember(email, memberRole, active);
+    if (epoch !== workspaceEpoch) throw new Error("Sign in again to manage team access.");
+    applyCrmSnapshot(snapshot);
+    render();
+    return workspace;
+  });
 }
-navigate();
-if (storageError)
-  toast(
+
+async function manageCrmRecords(action) {
+  if (role() !== "admin" || saving) return;
+  const error = $("#form-error");
+  const epoch = workspaceEpoch;
+  error.textContent = "";
+  let next = { version: 1, contacts: [], campaigns: [], activities: [] };
+  if (action === "crm-delete") {
+    if ($("#crm-delete-confirmation").value !== "DELETE") {
+      error.textContent = "Type DELETE to confirm that you want to clear the CRM records.";
+      return;
+    }
+  } else {
+    if (state.contacts.length || state.campaigns.length || state.activities.length) {
+      error.textContent = "Restore is available only when the shared workspace is empty.";
+      return;
+    }
+    try {
+      const file = $("#crm-backup-file").files[0];
+      next = JSON.parse(await file.text());
+      if (!validateState(next)) throw new Error("Invalid backup");
+    } catch {
+      error.textContent = "Choose a valid Wishbones JSON backup.";
+      return;
+    }
+  }
+  if (epoch !== workspaceEpoch || !error.isConnected || !$("#editor").open) return;
+  if (await commit(next)) {
+    $("#editor").close();
+    render();
+    toast(action === "crm-delete" ? "CRM records cleared." : "Workspace backup restored.");
+  }
+}
+
+if (crmEnabled) {
+  if (!hasCrmSession()) lockCrm();
+  else void loadCrm();
+  setInterval(() => {
+    if (workspace && !saving && !document.hidden) void loadCrm(false);
+  }, 15000);
+} else {
+  // Do not write over storage that could not be read or validated.
+  if (!storageError) {
+    const populated = addCaliforniaProspects(state);
+    if (populated !== state) void commit(populated);
+  }
+  navigate();
+  if (storageError) toast(
     "Saved data could not be loaded. Showing the initial workspace; existing storage has not been changed.",
   );
+}

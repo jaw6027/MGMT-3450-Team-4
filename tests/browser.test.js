@@ -537,3 +537,80 @@ test("Connect Outlook uses Microsoft's authorization endpoint with PKCE and a pr
   assert.match(url.searchParams.get("scope"), /\bMail.Read\b/);
   await context.close();
 });
+
+test("the shared CRM gates forwarded links, lets Jessica invite by role, and shares saved records", async () => {
+  const browserContext = await browser.newContext();
+  const page = await browserContext.newPage();
+  const team = [{ email: "jessica@example.com", role: "admin", active: true }];
+  let state = { version: 1, contacts: [], campaigns: [], activities: [] };
+  let revision = 0;
+  await browserContext.route("**/src/crm-config.js", (route) => route.fulfill({
+    contentType: "text/javascript",
+    body: `export const crmProjectUrl = "https://testproject.supabase.co";
+      export const crmPublishableKey = "sb_publishable_browser_test";`,
+  }));
+  const response = (member) => ({ ...member, team: member.role === "admin" ? team : [], state, revision });
+  await browserContext.route("https://testproject.supabase.co/**", (route) => {
+    const req = route.request();
+    const cors = {
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
+      "access-control-allow-methods": "POST, OPTIONS",
+    };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const path = new URL(req.url()).pathname;
+    const body = req.postDataJSON();
+    const send = (json, status = 200) => route.fulfill({ json, status, headers: cors });
+    if (path.endsWith("/otp") || path.endsWith("/logout")) return send({});
+    if (path.endsWith("/verify")) {
+      return send({ access_token: body.email, refresh_token: "refresh", expires_at: 2000000000 });
+    }
+    const member = team.find((entry) => entry.email === req.headers().authorization?.split(" ")[1] && entry.active);
+    if (!member) return send({ code: "42501", message: "An active invitation is required" }, 403);
+    if (path.endsWith("/crm_manage_member")) {
+      team.push({ email: body.target_email, role: body.target_role, active: body.enabled });
+    } else if (path.endsWith("/crm_save")) {
+      assert.equal(body.expected_revision, revision);
+      state = body.next_data;
+      revision++;
+    }
+    return send(response(member));
+  });
+  async function signIn(tab, email) {
+    await tab.getByLabel("Email address", { exact: true }).fill(email);
+    await tab.getByRole("button", { name: "Send sign-in code" }).click();
+    await tab.getByLabel("Sign-in code").fill("123456");
+    await tab.getByRole("button", { name: "Sign in", exact: true }).click();
+  }
+
+  await page.goto(base + "/#contacts");
+  await page.getByRole("heading", { name: "Sign in to Wishbones" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Add business" }).count(), 0);
+  await signIn(page, "jessica@example.com");
+  await page.getByRole("button", { name: "Team access", exact: true }).click();
+  const teamDialog = page.getByRole("dialog");
+  await teamDialog.getByLabel("Invite by email").fill("employee@example.com");
+  await teamDialog.getByLabel("Access level").selectOption("viewer");
+  await teamDialog.getByRole("button", { name: "Invite", exact: true }).click();
+  assert.match(await teamDialog.getByRole("link", { name: "Open invitation email" }).getAttribute("href"), /^mailto:employee%40example.com/);
+  await teamDialog.getByRole("button", { name: "Close dialog" }).click();
+  await page.getByRole("button", { name: "Add business" }).click();
+  await page.getByLabel("Business name").fill("Shared Test Company");
+  await page.getByRole("button", { name: "Save record" }).click();
+  await page.getByRole("dialog", { name: "Shared Test Company" }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("wishbones.workspace.v1")), null);
+
+  const viewer = await browserContext.newPage();
+  await viewer.goto(base + "/#contacts");
+  await signIn(viewer, "uninvited@example.com");
+  await viewer.getByText("Ask Jessica to invite this email address before signing in.").waitFor();
+  assert.equal(await viewer.getByRole("button", { name: "Shared Test Company" }).count(), 0);
+  await signIn(viewer, "employee@example.com");
+  await viewer.getByRole("button", { name: "Shared Test Company", exact: true }).click();
+  const detail = viewer.getByRole("dialog");
+  assert.equal(await detail.getByRole("button", { name: "Edit customer lead" }).count(), 0);
+  assert.equal(await detail.getByRole("heading", { name: "Outlook email history" }).count(), 0);
+  await detail.getByRole("button", { name: "Close dialog" }).click();
+  assert.equal(await viewer.getByRole("button", { name: "Export backup" }).count(), 0);
+  await browserContext.close();
+});

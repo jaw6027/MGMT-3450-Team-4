@@ -125,7 +125,7 @@ export function seed() {
     activities: [],
   };
 }
-export function validateState(s) {
+export function validateState(s, { validateRationale = true } = {}) {
   const str = (v) => typeof v === "string";
   if (
     !s ||
@@ -164,8 +164,8 @@ export function validateState(s) {
           "followUp",
           "notes",
         ].every((k) => str(c[k])) &&
-        ["website", "contactUrl", "productCategory", "fitCategory", "whyPotential", "reviewedOn"].every(k => c[k] === undefined || str(c[k])) &&
-        (c.whyPotential === undefined || validRationale(c.whyPotential)) &&
+        ["website", "contactUrl", "productCategory", "fitCategory", "whyPotential", "reviewedOn", "assignedEmail"].every(k => c[k] === undefined || str(c[k])) &&
+        (!validateRationale || c.whyPotential === undefined || validRationale(c.whyPotential)) &&
         (c.sourceUrls === undefined || (Array.isArray(c.sourceUrls) && c.sourceUrls.every(str))) &&
         TYPES.includes(c.type) &&
         STAGES.includes(c.stage) &&
