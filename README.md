@@ -60,11 +60,33 @@ Admins can export, restore and clear CRM records and manage invitations. Manager
 
 The initial marketing campaigns are illustrative. The six former Ohio sample businesses and their linked outreach have been removed; new workspaces start with researched California prospects and no recorded outreach or sales.
 
+## Hand off the CRM to Jessica
+
+Use **Customers & leads → Handoff guide** for the routine inside the dashboard.
+
+| When | What Jessica does |
+| --- | --- |
+| Before contacting a prospect | Filter by **Review pending**. Open the company, check its official contact page, and use **Review public contact** to record the public email, phone, or form, who reviewed it, and the date. Choose the leads to pursue and give each an owner and a next step. |
+| Before launching a campaign | Open **Marketing → Add campaign**. Enter the campaign Jessica approved, its channel, planned start and budget, approver, and approval date. Put the audience and offer in **Notes**. Keep it **Planned** until it starts, and link relevant leads through **Source campaign**. Starter campaigns are labeled illustrative. |
+| After each interaction | Use **Log outreach** to record the outcome and next action. Update the sales stage and set the next follow-up date. |
+| Once a week | Check **Outreach & follow-ups** for due items, resolve stale or unassigned leads, and export a dated backup to a location Jessica approves. |
+
+For the first review, open [Golden Gate’s Richmond and Santa Rosa wholesale contacts](https://www.goldengatemeatcompany.com/contact) and the [Gelson’s new vendor inquiry](https://www.gelsons.com/about-us/new-suppliers). Check with Jessica which company or branch to approach, and whether the listed route is right for that outreach. A date in **Public sources reviewed** tracks the desk research. **Contact review** records Jessica’s separate check before outreach.
+
+### Transfer records to another browser or computer
+
+1. In the source browser, select **Customers & leads → Export backup** and save the JSON file securely.
+2. In the destination browser, select **Customers & leads → Restore backup**. If it has its own records, use **Export current workspace** in the restore dialog first.
+3. Select the source JSON. Check the preview counts and confirm **Replace workspace**. The import replaces the entire destination workspace. The usual catalog updates apply to older backups.
+4. Reload in the destination browser and check a known lead, its campaign, and its outreach history. Keep the original backup and use the new browser as your working copy.
+
+Email history from Outlook stays in Outlook. Keep backups that contain contact details and outreach notes out of GitHub.
+
 ## Demo data and reporting
 
 - Records are saved in `localStorage` in the current browser, under `wishbones.workspace.v1`, after an edit. Refreshing preserves saved edits. Tabs on the same origin synchronize saved changes; an open edit dialog closes when another tab changes the data.
 - Different browsers, devices, and hosted addresses do **not** share data. Clearing browser storage removes saved records. There is no login, backend database, or automatic cloud backup.
-- **Export backup** on the customer directory downloads the workspace as JSON for manual safekeeping or a future migration. There is no in-app import yet. Do not commit an export containing private information to GitHub.
+- **Export backup** downloads the workspace as JSON. **Restore backup** transfers that file into another browser.
 - A lead can have one source campaign. Source and inquiry details are entered manually. The Outlook connection reads email history without sending emails or changing these details.
 - **Open opportunities** are leads in Qualified or Proposal. **Open pipeline value** is the sum of their estimated USD values.
 - Campaign opportunity counts include Qualified, Proposal, and Won. **Won value** is the sum of recorded Won deal values, not verified revenue, payments, or profit.

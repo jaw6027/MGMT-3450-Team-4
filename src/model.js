@@ -141,6 +141,8 @@ export function validateState(s, { validateRationale = true } = {}) {
         ["id", "name", "channel", "status", "start", "notes"].every((k) =>
           str(m[k]),
         ) &&
+        ["approvedBy", "approvedOn"].every((key) => m[key] === undefined || str(m[key])) &&
+        Boolean(m.approvedBy) === Boolean(m.approvedOn) &&
         Number.isFinite(m.budget) &&
         m.budget >= 0,
     )
@@ -164,7 +166,8 @@ export function validateState(s, { validateRationale = true } = {}) {
           "followUp",
           "notes",
         ].every((k) => str(c[k])) &&
-        ["website", "contactUrl", "productCategory", "fitCategory", "whyPotential", "reviewedOn", "assignedEmail"].every(k => c[k] === undefined || str(c[k])) &&
+        ["website", "contactUrl", "productCategory", "fitCategory", "whyPotential", "reviewedOn", "assignedEmail", "contactVerifiedBy", "contactVerifiedOn"].every(k => c[k] === undefined || str(c[k])) &&
+        Boolean(c.contactVerifiedBy) === Boolean(c.contactVerifiedOn) &&
         (!validateRationale || c.whyPotential === undefined || validRationale(c.whyPotential)) &&
         (c.sourceUrls === undefined || (Array.isArray(c.sourceUrls) && c.sourceUrls.every(str))) &&
         TYPES.includes(c.type) &&

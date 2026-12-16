@@ -56,6 +56,7 @@ let page = "overview",
   typeFilter = "",
   productFilter = "",
   stageFilter = "",
+  contactReviewFilter = "",
   followFilter = "",
   toastTimer;
 const names = {
@@ -181,10 +182,13 @@ function stat(label, value, note, icon = "→", emphasis = false) {
 function panel(title, subtitle, body, link = "") {
   return `<section class="panel"><div class="panel-head"><div><h2>${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ""}</div>${link}</div>${body}</section>`;
 }
+function contactReviewLabel(contact) {
+  return contact.contactVerifiedOn ? "Contact reviewed" : "Contact review pending";
+}
 function contactTable(contacts) {
   if (!contacts.length)
     return empty("No customer leads match. Add a lead or change your filters.");
-  return `<div class="table-wrap"><table><thead><tr><th>Business / contact</th><th>Customer type</th><th>Potential product</th><th>Why this business could be a customer</th><th>Stage</th><th>Owner</th><th>Next follow-up</th><th>Action</th></tr></thead><tbody>${contacts.map((c) => `<tr><td>${contactButton(c)}<small>${esc(c.person || "Contact not identified")}</small><small>${esc(c.location || "Location not recorded")}</small>${c.website ? `<small>${safeWebLink(c.website, "Official website ↗")}</small>` : ""}${c.email ? `<small>${esc(c.email)}</small>` : ""}${c.phone ? `<small>${esc(c.phone)}</small>` : ""}${c.contactUrl ? `<small>${safeWebLink(c.contactUrl, "Public business contact")}</small>` : ""}</td><td>${esc(c.type)}<small>${esc(c.fitCategory || "Fit not assessed")}</small></td><td>${esc(c.productCategory || "Not assessed")}<small>Proposed fit · unconfirmed</small></td><td class="prospect-rationale">${esc(c.whyPotential || "Not assessed")}</td><td>${badge(c.stage)}</td><td>${esc(c.owner || "Unassigned")}</td><td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td><td><div class="row-actions"><button class="row-action" data-edit-contact="${esc(c.id)}" aria-label="Edit ${esc(c.business)}">Edit</button><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></div></td></tr>`).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Business / contact</th><th>Customer type</th><th>Potential product</th><th>Why this business could be a customer</th><th>Stage</th><th>Owner</th><th>Next follow-up</th><th>Action</th></tr></thead><tbody>${contacts.map((c) => `<tr><td>${contactButton(c)}<small>${contactReviewLabel(c)}</small><small>${esc(c.person || "Contact not identified")}</small><small>${esc(c.location || "Location not recorded")}</small>${c.website ? `<small>${safeWebLink(c.website, "Official website ↗")}</small>` : ""}${c.email ? `<small>${esc(c.email)}</small>` : ""}${c.phone ? `<small>${esc(c.phone)}</small>` : ""}${c.contactUrl ? `<small>${safeWebLink(c.contactUrl, "Public business contact")}</small>` : ""}</td><td>${esc(c.type)}<small>${esc(c.fitCategory || "Fit not assessed")}</small></td><td>${esc(c.productCategory || "Not assessed")}<small>Proposed fit · unconfirmed</small></td><td class="prospect-rationale">${esc(c.whyPotential || "Not assessed")}</td><td>${badge(c.stage)}</td><td>${esc(c.owner || "Unassigned")}</td><td class="${isDue(c) ? "due" : ""}">${esc(dateLabel(c.followUp))}${isDue(c) ? "<small>Due for follow-up</small>" : ""}</td><td><div class="row-actions"><button class="row-action" data-edit-contact="${esc(c.id)}" aria-label="Edit ${esc(c.business)}">Edit</button><button class="row-action" data-log="${esc(c.id)}">Log outreach</button></div></td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function followupTable(contacts) {
@@ -264,7 +268,8 @@ function filteredContacts() {
       matchesDirectorySearch(c, term) &&
       (!typeFilter || c.type === typeFilter) &&
       (!productFilter || c.productCategory === productFilter) &&
-      (!stageFilter || c.stage === stageFilter),
+      (!stageFilter || c.stage === stageFilter) &&
+      (!contactReviewFilter || Boolean(c.contactVerifiedOn) === (contactReviewFilter === "reviewed")),
   );
 }
 function groupedContactDirectory(contacts) {
@@ -286,13 +291,15 @@ function contacts() {
       "Good relationships start here.",
       "Browse prospects by customer type, alphabetized within each group.",
       `
-        ${canExport() ? '<button class="button secondary" id="export-data">↓ Export backup</button>' : ""}
+        ${canExport() ? '<button class="button secondary" id="export-data" data-export-backup>↓ Export backup</button>' : ""}
+        ${!crmEnabled ? '<button class="button secondary" data-add="local-backup">Restore backup</button>' : ""}
+        <button class="button secondary" data-add="handoff">Handoff guide</button>
         ${canManageRecords() ? '<button class="button secondary" data-add="outlook">Import Outlook contacts</button>' : ""}
         ${canUseOutlook() ? '<button class="button secondary" data-add="outlook-connect">Connect Outlook</button>' : ""}
         ${crmEnabled && role() === "admin" ? '<button class="button secondary" data-add="crm-backup">Manage CRM records</button>' : ""}
         ${addContactButton()}`,
     ) +
-    `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="${searchPlaceholder()}" value="${esc(search)}"><select id="search-fields" aria-label="Search by"><option value="company" ${searchFields === "company" ? "selected" : ""}>Company name</option><option value="details" ${searchFields === "details" ? "selected" : ""}>Company and details</option></select><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${matches.length} leads</span></div><div id="contact-results">${groupedContactDirectory(matches)}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
+    `<div class="toolbar"><input id="search" type="search" aria-label="Search customer leads" placeholder="${searchPlaceholder()}" value="${esc(search)}"><select id="search-fields" aria-label="Search by"><option value="company" ${searchFields === "company" ? "selected" : ""}>Company name</option><option value="details" ${searchFields === "details" ? "selected" : ""}>Company and details</option></select><select id="type-filter" aria-label="Filter by customer type"><option value="">All customer types</option>${options(TYPES, typeFilter)}</select><select id="product-filter" aria-label="Filter by product category"><option value="">All product categories</option>${options(PRODUCT_CATEGORIES, productFilter)}</select><select id="stage-filter" aria-label="Filter by stage"><option value="">All stages</option>${options(STAGES, stageFilter)}</select><select id="contact-review-filter" aria-label="Filter by contact review"><option value="">All contact reviews</option><option value="pending" ${contactReviewFilter === "pending" ? "selected" : ""}>Review pending</option><option value="reviewed" ${contactReviewFilter === "reviewed" ? "selected" : ""}>Contact reviewed</option></select></div><section class="panel"><div class="panel-head"><h2>Customer directory</h2><span class="subtitle" id="contact-count">${matches.length} leads</span></div><div id="contact-results">${groupedContactDirectory(matches)}</div></section><div class="callout">A lead is a potential customer. An opportunity is a qualified sales discussion. Use the sales stage to show how each relationship is progressing.</div>`
   );
 }
 function pipeline() {
@@ -367,7 +374,7 @@ function marketing() {
     `<div class="stat-grid">${stat("Campaigns", state.campaigns.length, `${state.campaigns.filter((c) => c.status === "Active").length} active campaigns`)}${stat("Attributed leads", attributed.length, "Leads linked to a campaign")}${stat("Sales opportunities", opportunities.length, "Qualified, proposal, and won leads")}${stat("Planned budget", money(budget), "Campaign budgets; not actual spend")}</div><div class="campaign-grid">${state.campaigns
       .map((c) => {
         const stats = campaignStats(state, c.id);
-        return `<article class="campaign"><div class="campaign-top"><span class="badge">${esc(c.channel)}</span><span class="subtitle">${esc(c.status)}</span></div><h2>${esc(c.name)}</h2><p>Start: ${esc(dateLabel(c.start))}</p><div class="campaign-numbers"><div><strong>${stats.leads}</strong><small>Leads</small></div><div><strong>${stats.opportunities}</strong><small>Opportunities</small></div><div><strong>${stats.won}</strong><small>Won</small></div></div><p>${esc(c.notes || "No campaign notes yet.")}</p><div class="campaign-foot"><span>Budget ${money(c.budget)}</span><button class="text-button" data-edit-campaign="${esc(c.id)}">Edit campaign</button></div></article>`;
+        return `<article class="campaign"><div class="campaign-top"><span class="badge">${esc(c.channel)}</span><span class="subtitle">${esc(c.status)}</span></div><h2>${esc(c.name)}</h2><p>${c.approvedOn ? `Approved by ${esc(c.approvedBy)} on ${esc(dateLabel(c.approvedOn))}` : ["m1", "m2", "m3"].includes(c.id) ? "Illustrative campaign" : "Approval pending"}</p><p>Start: ${esc(dateLabel(c.start))}</p><div class="campaign-numbers"><div><strong>${stats.leads}</strong><small>Leads</small></div><div><strong>${stats.opportunities}</strong><small>Opportunities</small></div><div><strong>${stats.won}</strong><small>Won</small></div></div><p>${esc(c.notes || "No campaign notes yet.")}</p><div class="campaign-foot"><span>Budget ${money(c.budget)}</span><button class="text-button" data-edit-campaign="${esc(c.id)}">Edit campaign</button></div></article>`;
       })
       .join("")}</div>` +
     panel(
@@ -464,7 +471,8 @@ function followupFields(c) {
 }
 let formMode = "",
   editId = "",
-  outlookPreview = [];
+  outlookPreview = [],
+  backupPreview;
 let closeOutlookView;
 function openOutlookImport() {
   outlookPreview = [];
@@ -521,17 +529,83 @@ async function saveOutlookContacts(form) {
   render();
   toast(`Imported ${leads.length} ${leads.length === 1 ? "lead" : "leads"} ${crmEnabled ? "to the shared CRM" : "to this browser"}.`);
 }
+function openLocalBackup() {
+  backupPreview = undefined;
+  $("#dialog-title").textContent = "Restore workspace backup";
+  $("#form-fields").innerHTML = `
+    <p>Restoring replaces this browser’s leads, campaigns, and outreach. Export a copy of this workspace first if you need to keep it.</p>
+    <p><button type="button" class="button secondary" data-export-backup>Export current workspace</button></p>
+    <label class="field">Wishbones backup file<input type="file" name="backupFile" accept=".json,application/json" required></label>
+    <p id="backup-summary" role="status"></p>`;
+  const submit = $("#editor-form button[type=submit]");
+  submit.textContent = "Replace workspace";
+  submit.disabled = true;
+  $("#editor").showModal();
+}
+
+async function previewLocalBackup(input) {
+  backupPreview = undefined;
+  const summary = $("#backup-summary");
+  const submit = $("#editor-form button[type=submit]");
+  summary.textContent = "";
+  $("#form-error").textContent = "";
+  submit.disabled = true;
+  const file = input.files[0];
+  if (!file) return;
+  try {
+    const candidate = JSON.parse(await file.text());
+    if (!input.isConnected || !$("#editor").open || input.files[0] !== file) return;
+    if (!validBackup(candidate)) throw new Error("Invalid workspace");
+    const next = addCaliforniaProspects(candidate);
+    backupPreview = { next, original: localStorage.getItem(KEY) };
+    summary.textContent = `Backup ready. Leads ${next.contacts.length} · Campaigns ${next.campaigns.length} · Outreach entries ${next.activities.length}`;
+    submit.disabled = false;
+  } catch {
+    if (!input.isConnected || !$("#editor").open || input.files[0] !== file) return;
+    $("#form-error").textContent = "Choose a valid JSON file created with Wishbones Export backup.";
+  }
+}
+
+function validBackup(candidate) {
+  return validateState(candidate) && [candidate.contacts, candidate.campaigns, candidate.activities]
+    .every((records) => records.every((record) => record.id.trim()) &&
+      new Set(records.map((record) => record.id)).size === records.length);
+}
+
+function openHandoffGuide() {
+  formMode = "";
+  $("#dialog-title").textContent = "Wishbones CRM handoff";
+  $("#editor-form .dialog-actions").classList.add("hidden");
+  $("#form-fields").innerHTML = `
+    <ol>
+      <li><strong>Before outreach.</strong> Open a company’s official contact page. Confirm the email, phone, or form with Jessica. Use <strong>Review public contact</strong> to record the reviewer and date. Assign an owner and a next step.</li>
+      <li><strong>Before launching a campaign.</strong> Use <strong>Marketing → Add campaign</strong> to enter Jessica’s approved campaign, channel, approval date, and planned start. Link incoming leads to the campaign that generated them.</li>
+      <li><strong>After each conversation.</strong> Log the outcome, update the sales stage, and schedule the next follow-up.</li>
+      <li><strong>Each week.</strong> Review overdue follow-ups and export a dated backup to a location Jessica approves.</li>
+    </ol>
+    ${crmEnabled ? "" : '<p>To move to another browser or computer, export the JSON backup in the original browser. Open the dashboard in the new browser, choose <strong>Restore backup</strong>, review the counts, then choose <strong>Replace workspace</strong>. Reload and check a known lead and its outreach before switching your working copy.</p>'}`;
+  $("#editor").showModal();
+}
+
 function openForm(mode, id = "") {
-  if (mode === "outlook-connect" ? !canUseOutlook() :
+  if (mode !== "handoff" && (mode === "outlook-connect" ? !canUseOutlook() :
       mode === "crm-backup" ? role() !== "admin" :
       !canWrite() || (["outlook", "campaign"].includes(mode) && !canManageRecords())
-        || (mode === "contact" && !id && !canManageRecords())) return;
+        || (mode === "contact" && !id && !canManageRecords()))) return;
   closeOutlookView?.();
   formMode = mode;
   editId = id;
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.remove("hidden");
   $("#editor-form button[type=submit]").disabled = false;
+  if (mode === "handoff") {
+    openHandoffGuide();
+    return;
+  }
+  if (mode === "local-backup" && !crmEnabled) {
+    openLocalBackup();
+    return;
+  }
   if (mode === "crm-backup") {
     formMode = "";
     $("#dialog-title").textContent = "Manage CRM records";
@@ -587,6 +661,17 @@ function openForm(mode, id = "") {
       followupFields(c) +
       notes(c.notes) +
       "</div></details>";
+  } else if (mode === "contact-review") {
+    const contact = state.contacts.find((entry) => entry.id === id);
+    if (!contact) return;
+    $("#dialog-title").textContent = "Review public contact";
+    fields =
+      `<div class="full"><strong>${esc(contact.business)}</strong><p class="help-text">Confirm the public business contact details with Jessica before recording the review.</p>${contact.contactUrl ? safeWebLink(contact.contactUrl, "Public business contact page") : ""} ${contact.website ? safeWebLink(contact.website, "Official website") : ""}</div>` +
+      field("Public email", "email", contact.email, "email") +
+      field("Public phone", "phone", contact.phone, "tel") +
+      field("Public business contact page", "contactUrl", contact.contactUrl, "url") +
+      field("Reviewed with", "contactVerifiedBy", contact.contactVerifiedBy || "", "text", true) +
+      field("Review date", "contactVerifiedOn", today(), "date", true);
   } else if (mode === "campaign") {
     const c = state.campaigns.find((c) => c.id === id) || {};
     $("#dialog-title").textContent = id ? "Edit campaign" : "Add campaign";
@@ -608,6 +693,8 @@ function openForm(mode, id = "") {
       select("Status", "status", ["Planned", "Active", "Completed"], c.status) +
       field("Planned budget (USD)", "budget", c.budget ?? 0, "number") +
       field("Start date", "start", c.start || today(), "date", true) +
+      field("Approved by", "approvedBy", c.approvedBy) +
+      field("Approval date", "approvedOn", c.approvedOn, "date") +
       notes(c.notes);
   } else if (mode === "followup") {
     const c = state.contacts.find((c) => c.id === id);
@@ -673,6 +760,7 @@ function showDetail(id) {
     ["Business fit category", c.fitCategory],
     ["Why this business could be a customer", c.whyPotential],
     ["Public sources reviewed", c.reviewedOn],
+    ["Contact review", c.contactVerifiedOn ? `${c.contactVerifiedBy} · ${dateLabel(c.contactVerifiedOn)}` : "Pending review with Jessica"],
     ["Contact person", c.person],
     ["Customer type", c.type],
     ["Email", c.email],
@@ -697,6 +785,7 @@ function showDetail(id) {
     <button type="button" class="button" data-log="${esc(id)}">＋ Log outreach</button>
     <button type="button" class="button secondary" data-follow-up="${esc(id)}">Update follow-up</button>
     <button type="button" class="button secondary" data-edit-contact="${esc(id)}">Edit customer lead</button>
+    <button type="button" class="button secondary" data-contact-review="${esc(id)}">Review public contact</button>
   </div>` : "";
   $("#form-fields").innerHTML =
     `${badge(c.stage)}${actions}<div class="details-grid">${attrs.map(([k, v]) => `<div class="detail-item ${["Notes", "Next step", "Why this business could be a customer"].includes(k) ? "detail-wide" : ""}"><small>${k}</small><span>${["Official website", "Public business contact page"].includes(k) ? safeWebLink(v) : esc(v || "Not recorded")}</span></div>`).join("")}</div>${c.sourceUrls?.length ? `<div class="research-sources"><h3>Public research sources</h3><ul>${c.sourceUrls.map(url => `<li>${safeWebLink(url)}</li>`).join("")}</ul></div>` : ""}${canUseOutlook() ? '<section class="detail-activity" aria-labelledby="outlook-history-title"><h3 id="outlook-history-title">Outlook email history</h3><div id="outlook-panel"></div></section>' : ""}<div class="detail-activity"><h3>Outreach history</h3>${activityList(state.activities.filter((a) => a.contactId === id).sort((a, b) => b.date.localeCompare(a.date)))}</div>`;
@@ -715,6 +804,20 @@ $("#editor-form").addEventListener("submit", async (e) => {
   if (!formMode || !canWrite() || saving) return;
   const form = e.currentTarget;
   if (!form.reportValidity()) return;
+  if (formMode === "local-backup") {
+    if (crmEnabled || !backupPreview) return;
+    if (backupPreview.original !== localStorage.getItem(KEY)) {
+      $("#form-error").textContent = "This workspace changed. Reopen the restore dialog before replacing it.";
+      return;
+    }
+    if (await commit(backupPreview.next)) {
+      backupPreview = undefined;
+      $("#editor").close();
+      render();
+      toast("Workspace restored in this browser.");
+    }
+    return;
+  }
   if (formMode === "outlook") {
     await saveOutlookContacts(form);
     return;
@@ -742,13 +845,36 @@ $("#editor-form").addEventListener("submit", async (e) => {
     if (!Number.isFinite(values.value) || values.value < 0) return;
     const record = { ...values, id: editId || crypto.randomUUID() };
     const index = next.contacts.findIndex((c) => c.id === editId);
-    if (index >= 0) next.contacts[index] = { ...next.contacts[index], ...record };
+    if (index >= 0) {
+      const previous = next.contacts[index];
+      const updated = { ...previous, ...record };
+      if (["business", "location", "person", "email", "phone", "website", "contactUrl"]
+        .some((key) => (previous[key] || "") !== (updated[key] || ""))) {
+        delete updated.contactVerifiedBy;
+        delete updated.contactVerifiedOn;
+      }
+      next.contacts[index] = updated;
+    }
     else {
       next.contacts.push(record);
       newContactId = record.id;
       message = crmEnabled ? "Prospect added to the shared CRM." : "Prospect added to this browser.";
     }
+  } else if (formMode === "contact-review") {
+    if (!values.contactVerifiedBy || !values.contactVerifiedOn || !(values.email || values.phone || values.contactUrl)) {
+      $("#form-error").textContent = "Enter a reviewer, a date, and at least one public email, phone number, or contact page.";
+      return;
+    }
+    const contact = next.contacts.find((entry) => entry.id === editId);
+    if (!contact) return;
+    Object.assign(contact, values);
+    newContactId = contact.id;
+    message = "Public contact review recorded.";
   } else if (formMode === "campaign") {
+    if (Boolean(values.approvedBy) !== Boolean(values.approvedOn)) {
+      $("#form-error").textContent = "Enter both the approver and the approval date, or leave both blank.";
+      return;
+    }
     values.budget = Number(values.budget);
     const record = { ...values, id: editId || crypto.randomUUID() };
     const index = next.campaigns.findIndex((c) => c.id === editId);
@@ -793,6 +919,7 @@ $("#editor-form").addEventListener("input", (e) => {
   }
 });
 $("#editor-form").addEventListener("change", (e) => {
+  if (formMode === "local-backup" && e.target.name === "backupFile") void previewLocalBackup(e.target);
   if (formMode === "outlook") {
     if (e.target.name === "outlookFile") previewOutlookContacts(e.target);
     if (e.target.name === "outlookContact") {
@@ -821,7 +948,7 @@ $("#about-demo").onclick = () => {
   $("#form-error").textContent = "";
   $("#editor-form .dialog-actions").classList.add("hidden");
   $("#form-fields").innerHTML =
-    "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, advertising integrations, or payment records. Outlook access requires Microsoft sign-in when configured. Email history is read from Outlook and stays out of workspace backups. Clearing browser data removes saved edits.</p><p>Use the customer directory’s <strong>Export backup</strong> button to download a JSON copy of your records. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
+    "<p>This is a student-built sales and marketing prototype for Wishbones Ostrich Farm. Initial marketing campaigns are illustrative. Ohio sample businesses and their linked sample outreach have been removed. California records labeled Public website research are real, uncontacted business prospects with source URLs and qualification notes. Their interest and purchasing requirements are unconfirmed.</p><p>Edits are saved only in this browser on this device. There are no shared accounts, shared database, advertising integrations, or payment records. Outlook access requires Microsoft sign-in when configured. Email history is read from Outlook and stays out of workspace backups. Clearing browser data removes saved edits.</p><p>Use <strong>Export backup</strong> in Customers &amp; leads to download a JSON copy. In another browser, choose <strong>Restore backup</strong> to transfer the records. Keep nonpublic business and customer details out of the GitHub repository. Before using live data, agree on access and confidentiality and add a secure shared backend.</p><p>Refresh the page to see saved changes. No outreach is sent when an activity is logged.</p>";
   $("#editor").showModal();
 };
 document.addEventListener("click", async (e) => {
@@ -832,6 +959,7 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.log) openForm("activity", b.dataset.log);
   if (b.dataset.followUp) openForm("followup", b.dataset.followUp);
   if (b.dataset.editContact) openForm("contact", b.dataset.editContact);
+  if (b.dataset.contactReview) openForm("contact-review", b.dataset.contactReview);
   if (b.dataset.editCampaign) openForm("campaign", b.dataset.editCampaign);
   if (b.id === "crm-team" && role() === "admin") openCrmTeam();
   if (b.id === "crm-sign-out") {
@@ -840,7 +968,7 @@ document.addEventListener("click", async (e) => {
     void disconnectOutlook().catch(() => {});
   }
   if (b.id === "crm-restore" || b.id === "crm-delete") await manageCrmRecords(b.id);
-  if (b.id === "export-data" && canExport()) {
+  if (b.hasAttribute("data-export-backup") && canExport()) {
     const blob = new Blob([JSON.stringify(state, null, 2)], {
       type: "application/json",
     });
@@ -879,6 +1007,10 @@ document.addEventListener("change", async (e) => {
   }
   if (e.target.id === "product-filter") {
     productFilter = e.target.value;
+    updateContacts();
+  }
+  if (e.target.id === "contact-review-filter") {
+    contactReviewFilter = e.target.value;
     updateContacts();
   }
   if (e.target.id === "stage-filter") {

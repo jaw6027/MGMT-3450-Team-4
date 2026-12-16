@@ -614,3 +614,66 @@ test("the shared CRM gates forwarded links, lets Jessica invite by role, and sha
   assert.equal(await viewer.getByRole("button", { name: "Export backup" }).count(), 0);
   await browserContext.close();
 });
+
+test("contact review and campaign approvals persist and a backup transfers them into another browser", async () => {
+  const source = await browser.newPage();
+  await source.goto(base + "/#contacts");
+  await source.getByRole("button", { name: "Handoff guide" }).click();
+  const dialog = source.getByRole("dialog");
+  await dialog.getByText("Each week.", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+
+  await source.getByRole("button", { name: "Add business", exact: false }).click();
+  await dialog.getByLabel("Business name").fill("Handoff Test Bistro");
+  await dialog.getByRole("button", { name: "Save record" }).click();
+  await dialog.getByRole("button", { name: "Review public contact" }).click();
+  await dialog.getByLabel("Public email").fill("hello@example.com");
+  await dialog.getByLabel("Reviewed with").fill("Jessica");
+  await dialog.getByRole("button", { name: "Save record" }).click();
+  await dialog.getByText(/Jessica · /).waitFor();
+  await dialog.getByRole("button", { name: "Close dialog" }).click();
+  await source.getByLabel("Filter by contact review").selectOption("reviewed");
+  await source.getByRole("button", { name: "Handoff Test Bistro", exact: true }).waitFor();
+
+  await source.getByRole("link", { name: "Marketing" }).click();
+  await source.getByText("Illustrative campaign").first().waitFor();
+  await source.getByRole("button", { name: "Add campaign" }).click();
+  await dialog.getByLabel("Campaign name").fill("Handoff Test Campaign");
+  await dialog.getByLabel("Approved by").fill("Jessica");
+  await dialog.getByRole("button", { name: "Save record" }).click();
+  await dialog.getByText("Enter both the approver and the approval date, or leave both blank.").waitFor();
+  await dialog.getByLabel("Approval date").fill("2026-12-15");
+  await dialog.getByRole("button", { name: "Save record" }).click();
+  await source.getByText(/Approved by Jessica on/).waitFor();
+  await source.getByRole("link", { name: "Customers & leads" }).click();
+  const downloading = source.waitForEvent("download");
+  await source.getByRole("button", { name: "Export backup" }).click();
+  const exported = await downloading;
+
+  const destination = await browser.newPage();
+  await destination.goto(base + "/#contacts");
+  await destination.getByRole("button", { name: "Restore backup" }).click();
+  const restore = destination.getByRole("dialog");
+  const file = restore.getByLabel("Wishbones backup file");
+  await file.setInputFiles({ name: "broken.json", mimeType: "application/json", buffer: Buffer.from("{}") });
+  await restore.getByText(/Choose a valid JSON file/).waitFor();
+  assert.equal(await restore.getByRole("button", { name: "Replace workspace" }).isEnabled(), false);
+  await file.setInputFiles(await exported.path());
+  await restore.getByText(/Backup ready.*Campaigns 4/).waitFor();
+  await restore.getByRole("button", { name: "Replace workspace" }).click();
+  await destination.reload();
+  await destination.getByRole("button", { name: "Handoff Test Bistro", exact: true }).click();
+  const restoredContact = destination.getByRole("dialog");
+  await restoredContact.getByText(/Jessica · /).waitFor();
+  await restoredContact.getByRole("button", { name: "Edit customer lead" }).click();
+  await restoredContact.getByLabel("Email", { exact: true }).fill("new@example.com");
+  await restoredContact.getByRole("button", { name: "Save record" }).click();
+  await destination.getByRole("button", { name: "Handoff Test Bistro", exact: true }).click();
+  await restoredContact.getByText("Pending review with Jessica").waitFor();
+  await restoredContact.getByRole("button", { name: "Close dialog" }).click();
+  await destination.getByRole("link", { name: "Marketing" }).click();
+  await destination.getByText(/Approved by Jessica on/).waitFor();
+
+  await destination.close();
+  await source.close();
+});
